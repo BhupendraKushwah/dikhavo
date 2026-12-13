@@ -31,6 +31,7 @@ const Toasty = {
     SHOP_NOT_ACTIVE: "This shop is inactive. Please contact the administrator.",
     LOGIN_SUCCESS: "Login successfully.",
     FORBIDDEN: "You don't have permission to perform this action",
+    UNAUTHORIZED_ACCESS: "You are not authorized to access this resource.",
   },
 
   SHOP: {
@@ -113,6 +114,10 @@ const Toasty = {
     VERIFICATION_REQUIRED: "Please verify your email before registering.",
     VERIFICATION_TOKEN_INVALID:
       "Email verification is invalid or has expired. Please verify your email again.",
+  },
+  THEME: {
+    INVALID_THEME: "Invalid theme preference.",
+    THEME_UPDATED: "Theme preference updated",
   },
 };
 

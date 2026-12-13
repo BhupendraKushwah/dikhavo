@@ -19,7 +19,7 @@ const authorizeRoles = (...roles) => {
     if (!req.user) {
       return res.status(HttpStatus.UNAUTHORIZED).json({
         success: false,
-        message: Toasty.AUTH.UNAUTHORIZED,
+        message: Toasty.AUTH.UNAUTHORIZED_ACCESS,
       });
     }
 

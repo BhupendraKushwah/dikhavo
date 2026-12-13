@@ -26,8 +26,6 @@ const Header = ({ isSidebarOpen, setIsSidebarOpen }) => {
     setOpenMenu(null);
   };
 
-  console.log(PATHS);
-
   const closeMenu = () => setOpenMenu(null);
 
   const userInitial = user?.firstName?.charAt(0)?.toUpperCase() || "U";

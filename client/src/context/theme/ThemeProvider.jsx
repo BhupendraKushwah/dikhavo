@@ -1,12 +1,38 @@
 import { useEffect, useState } from "react";
 import ThemeContext from "./ThemeContext";
+import useAuth from "@/context/auth/useAuth";
+import axios from "@/services/api/axios";
 
-const getInitialTheme = () => {
-  return localStorage.getItem("app-theme") || "light";
-};
+const getInitialTheme = () => localStorage.getItem("app-theme") || "system";
+
+const isValidTheme = (value) => ["light", "dark", "system"].includes(value);
 
 const ThemeProvider = ({ children }) => {
-  const [theme, setTheme] = useState(getInitialTheme);
+  const [selectedTheme, setSelectedTheme] = useState(null);
+
+  const { user, loading } = useAuth();
+
+  // Prefer manually selected theme, then server preference.
+  const theme =
+    selectedTheme ??
+    (!loading && user
+      ? user.preferences?.theme || "system"
+      : getInitialTheme());
+
+  const updateTheme = async (value) => {
+    if (!isValidTheme(value)) return;
+
+    setSelectedTheme(value);
+    localStorage.setItem("app-theme", value);
+
+    if (!user) return;
+
+    try {
+      await axios.patch("/user/theme", { theme: value });
+    } catch (error) {
+      console.error("Failed to save theme preference:", error);
+    }
+  };
 
   useEffect(() => {
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -28,13 +54,6 @@ const ThemeProvider = ({ children }) => {
       mediaQuery.removeEventListener("change", applyTheme);
     };
   }, [theme]);
-
-  const updateTheme = (value) => {
-    if (!["light", "dark", "system"].includes(value)) return;
-
-    localStorage.setItem("app-theme", value);
-    setTheme(value);
-  };
 
   return (
     <ThemeContext.Provider value={{ theme, updateTheme }}>

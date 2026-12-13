@@ -46,8 +46,8 @@ const userSchema = new mongoose.Schema(
     },
     theme: {
       type: String,
-      enum: ["LIGHT", "DARK"],
-      default: "LIGHT",
+      enum: ["light", "dark", "system"],
+      default: "system",
     },
     role: {
       type: String,

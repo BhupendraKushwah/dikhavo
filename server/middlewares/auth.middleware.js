@@ -108,7 +108,9 @@ export const authenticate = async (req, res, next) => {
         refreshToken: newRefreshToken,
       } = await generateAccessToken(loginTokenInfo?.userId, useragent, true);
 
-      if (process.env.NODE_ENV === "development") console.log(accessToken);
+      if (process.env.NODE_ENV === "development")
+        console.log(`TOKEN Updated----> ${accessToken}`);
+
       res.setHeader("Authorization", `Bearer ${accessToken}`);
 
       newLoginToken = createdLogintoken;

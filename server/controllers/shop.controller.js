@@ -128,6 +128,7 @@ const createShop = async (req, res) => {
       contact: normalizedMobile,
       role: "OWNER",
       isActive: true,
+      theme: "system",
     };
 
     shop = await shopDAO.create(shopObj);
