@@ -46,6 +46,18 @@ const Toasty = {
     UPDATE_SUCCESS: "Shop updated successfully.",
   },
 
+  ONBOARDING: {
+    CATEGORIES_REQUIRED: "At least one category is required.",
+    ITEMS_REQUIRED: "At least one item is required.",
+    INVALID_CATEGORIES: "Please provide valid categories.",
+    INVALID_ITEMS: "Please provide valid items.",
+    DUPLICATE_ITEM_NAMES: "Duplicate item names are not allowed.",
+    INVALID_ITEM_CATEGORY: "An item contains an invalid category.",
+    ALREADY_PUBLISHED: "Shop is already published.",
+    PUBLISH_SUCCESS: "Your shop is now published.",
+    PUBLISH_FAILED: "Unable to publish shop. Please try again.",
+  },
+
   USER: {
     FORBIDDEN: "You do not have permission to perform this action.",
     NOT_OWNER: "Only the shop owner can perform this action.",

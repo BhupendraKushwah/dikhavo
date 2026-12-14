@@ -120,7 +120,11 @@ const LoginForm = () => {
           disabled={loading}
           className="w-full rounded-xl bg-accent px-4 py-3.5 text-sm font-bold text-primary transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {loading ? <QRSpinner size={20} tone="light" /> : "Login"}
+          {loading ? (
+            <QRSpinner size={20} tone="light" label={"Please wait..."} />
+          ) : (
+            "Login"
+          )}
         </button>
 
         <div className="flex items-center gap-3 text-xs text-text-muted">

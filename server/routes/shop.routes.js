@@ -26,6 +26,13 @@ router.post(
   authorizeRoles(ROLES.OWNER),
   shopController.createCategory,
 );
+
+router.post(
+  "/onboarding/publish",
+  authorizeRoles(ROLES.OWNER),
+  shopController.publishShop,
+);
+
 router.put(
   "/categories/reorder",
   authorizeRoles(ROLES.OWNER),

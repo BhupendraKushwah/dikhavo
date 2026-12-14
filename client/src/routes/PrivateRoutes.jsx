@@ -7,6 +7,7 @@ const DashboardLayout = lazy(() => import("@/layouts/DashboardLayout"));
 const OwnerDashboard = lazy(() => import("@/pages/owner/Dashboard"));
 const ManagerDashboard = lazy(() => import("@/pages/manager/Dashboard"));
 const StaffDashboard = lazy(() => import("@/pages/staff/Dashboard"));
+const SetupPage = lazy(() => import("@/components/onboarding/SetupPage.jsx"));
 
 const PrivateRoutes = [
   {
@@ -26,6 +27,10 @@ const PrivateRoutes = [
       {
         element: <DashboardLayout />,
         children: [
+          {
+            path: "/setup",
+            element: <SetupPage />,
+          },
           { path: PATHS.OWNER.DASHBOARD, element: <OwnerDashboard /> },
           { path: PATHS.OWNER.SHOP, element: <>Shop Profile</> },
           { path: PATHS.OWNER.CATEGORIES, element: <>Categories</> },

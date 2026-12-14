@@ -1,5 +1,5 @@
 const filepath = "server/controllers/shop.controller.js";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import Toasty from "../constants/toasty.constant.js";
 import HttpStatus from "../constants/http-status.constant.js";
 import { categoryDAO, itemDAO, shopDAO, userDAO } from "../dao/index.js";
@@ -116,6 +116,12 @@ const createShop = async (req, res) => {
       city: city.trim(),
       pincode: String(pincode).trim(),
       mobile: normalizedMobile,
+      onboarding: {
+        completed: false,
+        completedAt: null,
+      },
+
+      isPublished: false,
       isActive: true,
     };
 
@@ -441,6 +447,239 @@ const deleteCategory = async (req, res) => {
     });
   }
 };
+
+const publishShop = async (req, res) => {
+  let session;
+
+  try {
+    const shopId = req.shop?._id;
+    const { categories = [], items = [] } = req.body;
+
+    if (!shopId || !Types.ObjectId.isValid(shopId)) {
+      return res.status(HttpStatus.BAD_REQUEST).json({
+        success: false,
+        message: Toasty.COMMON.INVALID_REQUEST,
+      });
+    }
+
+    if (!Array.isArray(categories) || !Array.isArray(items)) {
+      return res.status(HttpStatus.BAD_REQUEST).json({
+        success: false,
+        message: Toasty.COMMON.INVALID_REQUEST,
+      });
+    }
+
+    if (!categories.length) {
+      return res.status(HttpStatus.BAD_REQUEST).json({
+        success: false,
+        message: Toasty.ONBOARDING.CATEGORIES_REQUIRED,
+      });
+    }
+
+    if (!items.length) {
+      return res.status(HttpStatus.BAD_REQUEST).json({
+        success: false,
+        message: Toasty.ONBOARDING.ITEMS_REQUIRED,
+      });
+    }
+
+    // Validate categories
+    const categoryNames = categories.map((category) =>
+      typeof category === "string" ? category.trim() : category?.name?.trim(),
+    );
+
+    if (
+      categoryNames.some((name) => !name || name.length < 2 || name.length > 60)
+    ) {
+      return res.status(HttpStatus.BAD_REQUEST).json({
+        success: false,
+        message: Toasty.CATEGORIES.INVALID_NAME,
+      });
+    }
+
+    const normalizedCategoryNames = categoryNames.map((name) =>
+      name.toLowerCase(),
+    );
+
+    if (new Set(normalizedCategoryNames).size !== categoryNames.length) {
+      return res.status(HttpStatus.CONFLICT).json({
+        success: false,
+        message: Toasty.CATEGORIES.NAME_ALREADY_EXISTS,
+      });
+    }
+
+    // Validate items
+    const normalizedItems = items.map((item) => ({
+      name: item?.name?.trim(),
+      price: item?.price,
+      categoryName: item?.categoryName?.trim(),
+    }));
+
+    const invalidItem = normalizedItems.some(
+      ({ name, price }) =>
+        !name ||
+        name.length < 2 ||
+        name.length > 120 ||
+        price === "" ||
+        price === null ||
+        price === undefined ||
+        !Number.isFinite(Number(price)) ||
+        Number(price) < 0 ||
+        Number(price) > 10_000_000,
+    );
+
+    if (invalidItem) {
+      return res.status(HttpStatus.BAD_REQUEST).json({
+        success: false,
+        message: Toasty.ONBOARDING.INVALID_ITEMS,
+      });
+    }
+
+    const normalizedItemNames = normalizedItems.map(({ name }) =>
+      name.toLowerCase(),
+    );
+
+    if (new Set(normalizedItemNames).size !== normalizedItemNames.length) {
+      return res.status(HttpStatus.CONFLICT).json({
+        success: false,
+        message: Toasty.ONBOARDING.DUPLICATE_ITEM_NAMES,
+      });
+    }
+
+    // Validate item category associations
+    const categoryNameSet = new Set(normalizedCategoryNames);
+
+    const invalidCategory = normalizedItems.some(
+      ({ categoryName }) =>
+        categoryName && !categoryNameSet.has(categoryName.toLowerCase()),
+    );
+
+    if (invalidCategory) {
+      return res.status(HttpStatus.BAD_REQUEST).json({
+        success: false,
+        message: Toasty.ONBOARDING.INVALID_ITEM_CATEGORY,
+      });
+    }
+
+    // Start transaction
+    session = await mongoose.startSession();
+
+    let result;
+
+    await session.withTransaction(async () => {
+      // Find active shop
+      const shop = await shopDAO.findOne(
+        {
+          _id: shopId,
+          isActive: true,
+        },
+        { session },
+      );
+
+      if (!shop) {
+        const error = new Error(Toasty.SHOP.NOT_FOUND);
+        error.statusCode = HttpStatus.NOT_FOUND;
+        throw error;
+      }
+
+      if (shop.isPublished) {
+        const error = new Error(Toasty.ONBOARDING.ALREADY_PUBLISHED);
+        error.statusCode = HttpStatus.CONFLICT;
+        throw error;
+      }
+
+      // Create categories
+      const categoryDocuments = categoryNames.map((name, index) => ({
+        shopId,
+        name,
+        order: index,
+        isActive: true,
+      }));
+
+      const createdCategories = await categoryDAO.bulkCreate(
+        categoryDocuments,
+        { session },
+      );
+
+      // Map category names to IDs
+      const categoryMap = new Map(
+        createdCategories.map((category) => [
+          category.name.toLowerCase(),
+          category._id,
+        ]),
+      );
+
+      // Prepare items
+      const itemDocuments = normalizedItems.map((item, index) => {
+        const categoryId = item.categoryName
+          ? categoryMap.get(item.categoryName.toLowerCase())
+          : undefined;
+
+        return {
+          shopId,
+          ...(categoryId && { categoryId }),
+          name: item.name,
+          price: Number(item.price),
+          priceType: "fixed",
+          isAvailable: true,
+          order: index + 1,
+        };
+      });
+
+      // Create items
+      const createdItems = await itemDAO.bulkCreate(itemDocuments, {
+        session,
+      });
+
+      // Update shop publishing status
+      const publishResult = await shopDAO.updateOne(
+        {
+          _id: shopId,
+          isActive: true,
+          isPublished: false,
+        },
+        {
+          $set: {
+            isPublished: true,
+            "onboarding.completed": true,
+            "onboarding.completedAt": new Date(),
+          },
+        },
+        { session },
+      );
+
+      if (!publishResult.modifiedCount) {
+        const error = new Error(Toasty.ONBOARDING.PUBLISH_FAILED);
+        error.statusCode = HttpStatus.CONFLICT;
+        throw error;
+      }
+      // Fetch updated shop
+      const updatedShop = await shopDAO.findOne({ _id: shopId }, { session });
+
+      result = {
+        shop: updatedShop,
+        categories: createdCategories,
+        items: createdItems,
+      };
+    });
+
+    return res.status(HttpStatus.OK).json({
+      success: true,
+      message: Toasty.ONBOARDING.PUBLISH_SUCCESS,
+      data: result,
+    });
+  } catch (error) {
+    handleError(res, filepath, "publishShop", error, {
+      body: {
+        ...req.body,
+        shopId: req.shop?._id,
+      },
+    });
+  } finally {
+    await session?.endSession();
+  }
+};
+
 export default {
   createShop,
   createShopItems,
@@ -449,4 +688,5 @@ export default {
   getCategories,
   updateCategoryOrder,
   deleteCategory,
+  publishShop,
 };

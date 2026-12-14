@@ -4,7 +4,7 @@ import Loader from "@/components/common/Loader";
 import { ROLE_HOME } from "@/constants/roles.constant";
 
 const AuthHandler = ({ requireAuth = true, allowedRoles }) => {
-  const { isAuthenticated, loading, user } = useAuth();
+  const { isAuthenticated, loading, user, shop } = useAuth();
   const location = useLocation();
 
   if (loading) return <Loader />;
@@ -20,9 +20,16 @@ const AuthHandler = ({ requireAuth = true, allowedRoles }) => {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  // Role check
   if (allowedRoles && !allowedRoles.includes(user?.role)) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={ROLE_HOME[user?.role] ?? "/"} replace />;
+  }
+
+  if (!shop?.onboarding?.completed && location.pathname !== "/setup") {
+    return <Navigate to="/setup" replace />;
+  }
+
+  if (shop?.onboarding?.completed && location.pathname === "/setup") {
+    return <Navigate to={ROLE_HOME[user?.role] ?? "/"} replace />;
   }
 
   return <Outlet />;

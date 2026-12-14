@@ -244,7 +244,11 @@ const ForgotPassword = () => {
             disabled={loading}
             className="w-full rounded-xl bg-accent px-4 py-3.5 text-sm font-bold text-primary transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {loading ? <QRSpinner size={20} tone="light" /> : "Send Code"}
+            {loading ? (
+              <QRSpinner size={20} tone="light" label={"Sending..."} />
+            ) : (
+              "Send Code"
+            )}
           </button>
 
           <p className="pt-1 text-center text-sm text-text-muted">
@@ -292,7 +296,11 @@ const ForgotPassword = () => {
             disabled={loading || otpValues.join("").length !== OTP_LENGTH}
             className="w-full rounded-xl bg-accent px-4 py-3.5 text-sm font-bold text-primary transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {loading ? <QRSpinner size={20} tone="light" /> : "Verify Code"}
+            {loading ? (
+              <QRSpinner size={20} tone="light" label={"Verifying..."} />
+            ) : (
+              "Verify Code"
+            )}
           </button>
 
           <div className="flex flex-col items-center gap-2 text-sm">
@@ -384,7 +392,11 @@ const ForgotPassword = () => {
             disabled={loading}
             className="w-full rounded-xl bg-accent px-4 py-3.5 text-sm font-bold text-primary transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {loading ? <QRSpinner size={20} tone="light" /> : "Reset Password"}
+            {loading ? (
+              <QRSpinner size={20} tone="light" label={"Please wait..."} />
+            ) : (
+              "Reset Password"
+            )}
           </button>
 
           <p className="pt-1 text-center text-sm text-text-muted">
