@@ -9,6 +9,8 @@ const Team = lazy(() => import("@/pages/team/Team"));
 const ManagerDashboard = lazy(() => import("@/pages/manager/Dashboard"));
 const StaffDashboard = lazy(() => import("@/pages/staff/Dashboard"));
 const SetupPage = lazy(() => import("@/components/onboarding/SetupPage.jsx"));
+const Categories = lazy(() => import("../pages/owner/categories/Categories"));
+const ShopProfile = lazy(() => import("../pages/shop/ShopProfile"));
 
 const PrivateRoutes = [
   {
@@ -33,8 +35,8 @@ const PrivateRoutes = [
             element: <SetupPage />,
           },
           { path: PATHS.OWNER.DASHBOARD, element: <OwnerDashboard /> },
-          { path: PATHS.OWNER.SHOP, element: <>Shop Profile</> },
-          { path: PATHS.OWNER.CATEGORIES, element: <>Categories</> },
+          { path: PATHS.OWNER.SHOP, element: <ShopProfile /> },
+          { path: PATHS.OWNER.CATEGORIES, element: <Categories /> },
           { path: PATHS.OWNER.ITEMS, element: <>Items</> },
           { path: PATHS.OWNER.QR, element: <>QR Code</> },
           { path: PATHS.OWNER.USERS, element: <Team /> },

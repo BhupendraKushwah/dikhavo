@@ -27,16 +27,28 @@ router.post(
   shopController.createCategory,
 );
 
+router.patch(
+  "/profile",
+  authorizeRoles(ROLES.OWNER),
+  shopController.updateShopProfile,
+);
+
 router.post(
   "/onboarding/publish",
   authorizeRoles(ROLES.OWNER),
   shopController.publishShop,
 );
 
-router.put(
+router.patch(
   "/categories/reorder",
   authorizeRoles(ROLES.OWNER),
   shopController.updateCategoryOrder,
+);
+
+router.patch(
+  "/categories/:categoryId/status",
+  authenticate,
+  shopController.updateCategoryStatus,
 );
 router.patch(
   "/categories/:categoryId",

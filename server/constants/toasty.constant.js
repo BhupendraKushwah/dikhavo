@@ -46,6 +46,14 @@ const Toasty = {
     NOT_ACTIVE: "This shop is inactive. Please contact the administrator.",
     CREATED_SUCCESS: "Shop created successfully.",
     UPDATE_SUCCESS: "Shop updated successfully.",
+    NO_CHANGES: "No changes provided.",
+  },
+
+  CATEGORY: {
+    INVALID_STATUS: "Invalid category status.",
+    NOT_FOUND: "Category not found.",
+    ACTIVATED: "Category activated successfully.",
+    DEACTIVATED: "Category hidden successfully.",
   },
 
   ONBOARDING: {

@@ -2,7 +2,12 @@ import { useState, useRef, useEffect, useId } from "react";
 
 /* actions = [{ key, label, icon, shortcut, shortcutKey, danger, disabled, onSelect }] */
 
-export default function ActionMenu({ actions = [], label = "Manage", name }) {
+export default function ActionMenu({
+  actions = [],
+  label = "Manage",
+  name,
+  iconOnly = false,
+}) {
   const [open, setOpen] = useState(false);
 
   const wrapRef = useRef(null);
@@ -148,22 +153,22 @@ export default function ActionMenu({ actions = [], label = "Manage", name }) {
         aria-label={name ? `${label} ${name}` : label}
         onClick={() => setOpen((previous) => !previous)}
         className="
-          inline-flex h-11 items-center gap-2 rounded-xl
-          bg-primary px-4 text-sm font-semibold text-text-white
-          transition-colors hover:bg-primary/90
-          focus-visible:outline-2 focus-visible:outline-offset-2
-          focus-visible:outline-focus
-        "
+    flex size-10 items-center justify-center rounded-xl
+    text-text-muted transition-colors
+    hover:bg-rose-light hover:text-primary
+    focus-visible:outline-2 focus-visible:outline-focus
+  "
       >
-        {label}
-
-        <i
-          className={`
-            ph ph-caret-down text-base transition-transform
-            motion-reduce:transition-none
-            ${open ? "rotate-180" : ""}
-          `}
-        />
+        {iconOnly ? (
+          <i className="ph ph-dots-three-vertical text-xl" />
+        ) : (
+          <>
+            {label}
+            <i
+              className={`ph ph-caret-down text-base ${open ? "rotate-180" : ""}`}
+            />
+          </>
+        )}
       </button>
 
       {open && (

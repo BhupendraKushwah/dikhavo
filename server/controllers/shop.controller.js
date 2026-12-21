@@ -211,7 +211,7 @@ const createCategory = async (req, res) => {
     res.status(HttpStatus.CREATED).send({
       success: true,
       message: Toasty.CATEGORIES.CREATED_SUCCESS,
-      data: createdCategories,
+      categories: createdCategories,
     });
   } catch (error) {
     handleError(res, filepath, "createCategory", error, {
@@ -307,14 +307,18 @@ const updateCategory = async (req, res) => {
       }
     }
 
-    const data = await categoryDAO.updateById(category._id, updateData, {
-      return: true,
-    });
+    const updatedCategory = await categoryDAO.updateById(
+      category._id,
+      updateData,
+      {
+        return: true,
+      },
+    );
 
     return res.status(HttpStatus.OK).json({
       success: true,
       message: Toasty.CATEGORIES.UPDATE_SUCCESS,
-      data,
+      category: updatedCategory,
     });
   } catch (error) {
     handleError(res, filepath, "updateCategory", error, {
@@ -326,15 +330,128 @@ const updateCategory = async (req, res) => {
 
 const getCategories = async (req, res) => {
   try {
-    const filter = { shopId: req.shop._id };
-    if (["true", "false"].includes(req.query.isActive)) {
-      filter.isActive = req.query.isActive === "true";
+    const shopId = req.shop._id;
+
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(
+      100,
+      Math.max(1, parseInt(req.query.limit, 10) || 10),
+    );
+
+    const isActive = ["true", "false"].includes(req.query.isActive)
+      ? req.query.isActive === "true"
+      : undefined;
+
+    const search = req.query.search?.trim();
+
+    const filters = {};
+
+    if (search) {
+      filters.name = {
+        $regex: search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+        $options: "i",
+      };
     }
-    const categories = await categoryDAO.findAll(filter, { lean: true });
+
+    if (typeof isActive === "boolean") {
+      filters.isActive = isActive;
+    }
+
+    const [result] = await categoryDAO.aggregate([
+      {
+        $match: { shopId },
+      },
+      {
+        $facet: {
+          categories: [
+            { $match: filters },
+            { $sort: { order: 1, _id: 1 } },
+            { $skip: (page - 1) * limit },
+            { $limit: limit },
+            {
+              $lookup: {
+                from: "items",
+                let: {
+                  categoryId: "$_id",
+                  shopId: "$shopId",
+                },
+                pipeline: [
+                  {
+                    $match: {
+                      $expr: {
+                        $and: [
+                          { $eq: ["$categoryId", "$$categoryId"] },
+                          { $eq: ["$shopId", "$$shopId"] },
+                        ],
+                      },
+                    },
+                  },
+                  {
+                    $count: "total",
+                  },
+                ],
+                as: "itemCountData",
+              },
+            },
+            {
+              $addFields: {
+                itemCount: {
+                  $ifNull: [{ $arrayElemAt: ["$itemCountData.total", 0] }, 0],
+                },
+              },
+            },
+            {
+              $project: {
+                itemCountData: 0,
+              },
+            },
+          ],
+          total: [{ $match: filters }, { $count: "count" }],
+          stats: [
+            {
+              $group: {
+                _id: null,
+                total: { $sum: 1 },
+                active: {
+                  $sum: { $cond: ["$isActive", 1, 0] },
+                },
+                inactive: {
+                  $sum: { $cond: ["$isActive", 0, 1] },
+                },
+              },
+            },
+          ],
+        },
+      },
+      {
+        $project: {
+          categories: 1,
+          total: {
+            $ifNull: [{ $arrayElemAt: ["$total.count", 0] }, 0],
+          },
+          stats: {
+            $let: {
+              vars: {
+                stats: { $arrayElemAt: ["$stats", 0] },
+              },
+              in: {
+                total: { $ifNull: ["$$stats.total", 0] },
+                active: { $ifNull: ["$$stats.active", 0] },
+                inactive: { $ifNull: ["$$stats.inactive", 0] },
+              },
+            },
+          },
+        },
+      },
+    ]);
 
     return res.status(HttpStatus.OK).send({
       success: true,
-      data: categories,
+      categories: result.categories,
+      total: result.total,
+      page,
+      limit,
+      stats: result.stats,
     });
   } catch (error) {
     handleError(res, filepath, "getCategories", error, {
@@ -680,6 +797,143 @@ const publishShop = async (req, res) => {
   }
 };
 
+const updateShopProfile = async (req, res) => {
+  try {
+    const { user, body } = req;
+
+    if (!user?.shopId) {
+      return res.status(404).json({
+        success: false,
+        message: Toasty.SHOP.NOT_FOUND,
+      });
+    }
+
+    const allowedFields = [
+      "shopName",
+      "shopType",
+      "mobile",
+      "address",
+      "city",
+      "pincode",
+    ];
+
+    const payload = {};
+
+    for (const field of allowedFields) {
+      if (body[field] === undefined) continue;
+
+      const value = body[field];
+
+      payload[field] =
+        typeof value === "string"
+          ? field === "mobile"
+            ? value.replace(/\D/g, "")
+            : value.trim()
+          : value;
+    }
+
+    if (!Object.keys(payload).length) {
+      return res.status(400).json({
+        success: false,
+        message: Toasty.SHOP.NO_CHANGES,
+      });
+    }
+
+    const shop = await shopDAO.updateById(user.shopId, payload);
+
+    if (!shop) {
+      return res.status(404).json({
+        success: false,
+        message: Toasty.SHOP.NOT_FOUND,
+      });
+    }
+
+    if (payload.mobile !== undefined) {
+      await userDAO.updateById(user._id, {
+        contact: payload.mobile,
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: Toasty.SHOP.UPDATE_SUCCESS,
+      shop,
+    });
+  } catch (error) {
+    handleError(res, filepath, "updateShopProfile", error, {
+      body: req.body,
+      shopId: req.user?.shopId,
+    });
+  }
+};
+
+const updateCategoryStatus = async (req, res) => {
+  try {
+    const { categoryId } = req.params;
+    const { isActive } = req.body;
+    const shopId = req.shop._id;
+
+    if (typeof isActive !== "boolean") {
+      return res.status(HttpStatus.BAD_REQUEST).json({
+        success: false,
+        message: Toasty.CATEGORY.INVALID_STATUS,
+      });
+    }
+
+    const existingCategory = await categoryDAO.findOne({
+      _id: categoryId,
+      shopId,
+    });
+
+    if (!existingCategory) {
+      return res.status(HttpStatus.NOT_FOUND).json({
+        success: false,
+        message: Toasty.CATEGORY.NOT_FOUND,
+      });
+    }
+
+    if (existingCategory.isActive === isActive) {
+      return res.status(HttpStatus.OK).json({
+        success: true,
+        message: isActive
+          ? Toasty.CATEGORY.ACTIVATED
+          : Toasty.CATEGORY.DEACTIVATED,
+      });
+    }
+
+    const category = await categoryDAO.findOneAndUpdate(
+      {
+        _id: categoryId,
+        shopId,
+      },
+      {
+        $set: { isActive },
+      },
+      {
+        new: true,
+        runValidators: true,
+      },
+    );
+
+    if (!category) {
+      return res.status(HttpStatus.NOT_FOUND).json({
+        success: false,
+        message: Toasty.CATEGORY.NOT_FOUND,
+      });
+    }
+
+    return res.status(HttpStatus.OK).json({
+      success: true,
+      message: isActive
+        ? Toasty.CATEGORY.ACTIVATED
+        : Toasty.CATEGORY.DEACTIVATED,
+      category,
+    });
+  } catch (error) {
+    handleError(res, error);
+  }
+};
+
 export default {
   createShop,
   createShopItems,
@@ -689,4 +943,6 @@ export default {
   updateCategoryOrder,
   deleteCategory,
   publishShop,
+  updateShopProfile,
+  updateCategoryStatus,
 };

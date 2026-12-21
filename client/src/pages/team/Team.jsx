@@ -3,7 +3,7 @@ import { useForm } from "react-hook-form";
 
 import CustomInputField from "@/components/common/custom-fields/CustomInputField";
 import CustomSelectField from "@/components/common/custom-fields/CustomSelectField";
-import ActionButton from "@/components/common/ActionButton";
+import ActionMenu from "@/components/common/ActionMenu";
 import CommonModal from "@/components/common/CommonModal";
 import { QRSpinner } from "@/components/common/Loader";
 
@@ -516,7 +516,7 @@ const Team = () => {
     <div className="bg-background text-text-primary">
       <div className="mx-auto w-full max-w-8xl space-y-6">
         {/* Header */}
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Team</h1>
             <p className="mt-1 text-sm text-text-muted">
@@ -527,7 +527,7 @@ const Team = () => {
           <button
             type="button"
             onClick={openAddModal}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-accent px-5 py-3 text-sm font-bold text-primary transition hover:brightness-95"
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-white transition hover:bg-primary/90"
           >
             <i className="ph ph-user-plus text-lg" />
             Add Member
@@ -701,7 +701,7 @@ const Team = () => {
                       {/* Actions */}
                       {actions.length > 0 ? (
                         <div className="shrink-0">
-                          <ActionButton
+                          <ActionMenu
                             actions={actions}
                             name={`${member.firstName} ${member.lastName}`}
                           />

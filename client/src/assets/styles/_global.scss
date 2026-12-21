@@ -3,3 +3,48 @@
 @use "./reset";
 @use "./custom-fields/custom-tags";
 @use "./tooltip";
+
+/* Global Custom Scrollbar */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #d8c2d4 transparent;
+
+  &::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background: transparent;
+    border-radius: 10px;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background: #d8c2d4;
+    border-radius: 10px;
+    transition: background 0.2s ease;
+
+    &:hover {
+      background: #82409b;
+    }
+  }
+
+  &::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
+
+/* Dark Theme */
+.dark {
+  * {
+    scrollbar-color: #60466a transparent;
+
+    &::-webkit-scrollbar-thumb {
+      background: #60466a;
+
+      &:hover {
+        background: #a77abb;
+      }
+    }
+  }
+}

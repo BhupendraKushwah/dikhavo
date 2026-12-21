@@ -27,6 +27,18 @@ class BaseDAO {
     });
   }
 
+  // BULK WRITE
+  async bulkWrite(operations, options = {}) {
+    if (!Array.isArray(operations) || operations.length === 0) {
+      return null;
+    }
+
+    return this.collection.bulkWrite(operations, {
+      ordered: true,
+      ...options,
+    });
+  }
+
   // FIND BY ID
   async findById(id, options = {}) {
     return this.collection.findById(id, options);
@@ -171,6 +183,14 @@ class BaseDAO {
         ...options,
       },
     );
+  }
+
+  async findOneAndUpdate(filter, update, options = {}) {
+    return this.collection.findOneAndUpdate(filter, update, {
+      new: true,
+      runValidators: true,
+      ...options,
+    });
   }
 }
 
