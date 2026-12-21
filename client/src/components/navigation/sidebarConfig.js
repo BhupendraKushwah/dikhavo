@@ -20,6 +20,7 @@ export const SIDEBAR = {
     { label: "Categories", to: PATHS.MANAGER.CATEGORIES, icon: "ph-tag" },
     { label: "Items", to: PATHS.MANAGER.ITEMS, icon: "ph-fork-knife" },
     { label: "QR Code", to: PATHS.MANAGER.QR, icon: "ph-qr-code" },
+    { label: "Team", to: PATHS.MANAGER.USERS, icon: "ph-users" },
     { label: "Analytics", to: PATHS.MANAGER.REPORTS, icon: "ph-chart-bar" },
   ],
   [ROLES.STAFF]: [

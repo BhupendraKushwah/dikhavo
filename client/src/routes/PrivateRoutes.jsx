@@ -5,6 +5,7 @@ import { PATHS } from "@/constants/routePaths";
 const AuthHandler = lazy(() => import("../AuthHandler"));
 const DashboardLayout = lazy(() => import("@/layouts/DashboardLayout"));
 const OwnerDashboard = lazy(() => import("@/pages/owner/Dashboard"));
+const Team = lazy(() => import("@/pages/team/Team"));
 const ManagerDashboard = lazy(() => import("@/pages/manager/Dashboard"));
 const StaffDashboard = lazy(() => import("@/pages/staff/Dashboard"));
 const SetupPage = lazy(() => import("@/components/onboarding/SetupPage.jsx"));
@@ -36,7 +37,7 @@ const PrivateRoutes = [
           { path: PATHS.OWNER.CATEGORIES, element: <>Categories</> },
           { path: PATHS.OWNER.ITEMS, element: <>Items</> },
           { path: PATHS.OWNER.QR, element: <>QR Code</> },
-          { path: PATHS.OWNER.USERS, element: <>Team</> },
+          { path: PATHS.OWNER.USERS, element: <Team /> },
           { path: PATHS.OWNER.REPORTS, element: <>Analytics</> },
         ],
       },
@@ -54,6 +55,7 @@ const PrivateRoutes = [
           { path: PATHS.MANAGER.CATEGORIES, element: <>Categories</> },
           { path: PATHS.MANAGER.ITEMS, element: <>Items</> },
           { path: PATHS.MANAGER.QR, element: <>QR Code</> },
+          { path: PATHS.MANAGER.USERS, element: <Team /> },
           { path: PATHS.MANAGER.REPORTS, element: <>Analytics</> },
         ],
       },

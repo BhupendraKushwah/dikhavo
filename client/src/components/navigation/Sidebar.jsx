@@ -50,24 +50,32 @@ const Sidebar = ({ isSidebarOpen = false, onClose = () => {} }) => {
 
         {/* Navigation */}
         <nav className="flex-1 space-y-1 overflow-y-auto px-4 py-2">
-          {items.map(({ label, to, icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              className={({ isActive }) =>
-                [
-                  "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium",
-                  "transition-colors duration-200",
-                  isActive
-                    ? "bg-accent text-primary"
-                    : "text-text-white/80 hover:bg-surface/10 hover:text-text-white",
-                ].join(" ")
-              }
-            >
-              <i className={`ph ${icon} shrink-0 text-lg`} aria-hidden="true" />
-              <span className="truncate">{label}</span>
-            </NavLink>
-          ))}
+          {items.map(({ label, to, icon }) => {
+            const activePath =
+              pathname === "/setup" ? "/owner/dashboard" : pathname;
+
+            return (
+              <NavLink
+                key={to}
+                to={to}
+                className={({ isActive }) =>
+                  [
+                    "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium",
+                    "transition-colors duration-200",
+                    isActive || activePath === to
+                      ? "bg-accent text-primary"
+                      : "text-text-white/80 hover:bg-surface/10 hover:text-text-white",
+                  ].join(" ")
+                }
+              >
+                <i
+                  className={`ph ${icon} shrink-0 text-lg`}
+                  aria-hidden="true"
+                />
+                <span className="truncate">{label}</span>
+              </NavLink>
+            );
+          })}
         </nav>
 
         {/* Bottom Actions */}

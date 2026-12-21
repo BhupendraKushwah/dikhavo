@@ -6,3 +6,4 @@ export { default as CustomAsyncCreatableSelect } from "./CustomAsyncCreatableSel
 export { default as CustomColorPicker } from "./CustomColorPicker";
 export { default as CustomDateTimePicker } from "./CustomDateTimePicker";
 export { default as CustomTimePicker } from "./CustomTimePicker";
+export { default as CustomSelect } from "./CustomSelect";

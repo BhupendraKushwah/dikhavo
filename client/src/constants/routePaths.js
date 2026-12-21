@@ -15,6 +15,7 @@ export const PATHS = Object.freeze({
   MANAGER: {
     DASHBOARD: "/manager/dashboard",
     CATEGORIES: "/manager/categories",
+    USERS: "/manager/team",
     ITEMS: "/manager/items",
     QR: "/manager/qr-code",
     REPORTS: "/manager/analytics",

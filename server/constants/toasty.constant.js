@@ -7,6 +7,8 @@ const Toasty = {
     INTERNAL_SERVER_ERROR: "Internal server error.",
     REQUIRED_FIELDS: "All required fields must be provided.",
     INVALID_REQUEST: "Invalid request.",
+    INVALID_EMAIL: "Please enter a valid email address.",
+    INVALID_CONTACT: "Please enter a valid mobile number.",
   },
 
   RATE_LIMIT: {
@@ -130,6 +132,19 @@ const Toasty = {
   THEME: {
     INVALID_THEME: "Invalid theme preference.",
     THEME_UPDATED: "Theme preference updated",
+  },
+  TEAM: {
+    INVALID_ROLE: "Invalid member role.",
+    CREATED_SUCCESS: "Team member created successfully.",
+    UPDATE_SUCCESS: "Team member updated successfully.",
+    DELETE_SUCCESS: "Team member deleted successfully.",
+    STATUS_UPDATE_SUCCESS: "Member status updated successfully.",
+    STATUS_UPDATE_FAILED:
+      "Member status could not be updated. Please try again.",
+    INVALID_STATUS: "Please provide a valid member status.",
+    UNAUTHORIZED_ACTION: "You don't have permission to perform this action.",
+    FETCHED: "Team members fetched successfully",
+    MEMBER_NOT_FOUND: "Team member not found.",
   },
 };
 

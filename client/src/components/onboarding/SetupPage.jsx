@@ -59,7 +59,7 @@ const SetupPage = () => {
   };
 
   return (
-    <main className="min-h-screen bg-background px-4 py-8 text-text-primary">
+    <main className="bg-background px-4 py-8 text-text-primary">
       <div className="mx-auto max-w-xl">
         <header className="mb-8 text-center">
           <p className="text-sm font-bold tracking-widest text-accent">

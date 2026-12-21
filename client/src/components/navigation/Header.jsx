@@ -4,6 +4,7 @@ import useAuth from "@/context/auth/useAuth";
 import useTheme from "@/context/theme/useTheme";
 import { PATHS } from "@/constants/routePaths";
 import OutsideClickHandler from "@/components/common/OutsideClickHandler";
+import Tooltip from "../common/Tooltip";
 
 const THEME_OPTIONS = [
   { value: "light", label: "Light", icon: "ph-sun" },
@@ -65,28 +66,29 @@ const Header = ({ isSidebarOpen, setIsSidebarOpen }) => {
           onOutsideClick={closeMenu}
         >
           <div className="relative">
-            <button
-              type="button"
-              onClick={() => toggleMenu("theme")}
-              aria-label="Change appearance"
-              aria-expanded={openMenu === "theme"}
-              aria-haspopup="menu"
-              className={[
-                "flex size-10 items-center justify-center rounded-xl border",
-                "border-rose-border text-text-primary transition-colors",
-                "hover:bg-background",
-                openMenu === "theme" ? "bg-background" : "",
-              ].join(" ")}
-            >
-              <i
-                className={`ph ${
-                  THEME_OPTIONS.find((item) => item.value === theme)?.icon ||
-                  "ph-sun"
-                } text-xl`}
-                aria-hidden="true"
-              />
-            </button>
-
+            <Tooltip content="Theme">
+              <button
+                type="button"
+                onClick={() => toggleMenu("theme")}
+                aria-label="Change appearance"
+                aria-expanded={openMenu === "theme"}
+                aria-haspopup="menu"
+                className={[
+                  "flex size-10 items-center justify-center rounded-xl border",
+                  "border-rose-border text-text-primary transition-colors",
+                  "hover:bg-background",
+                  openMenu === "theme" ? "bg-background" : "",
+                ].join(" ")}
+              >
+                <i
+                  className={`ph ${
+                    THEME_OPTIONS.find((item) => item.value === theme)?.icon ||
+                    "ph-sun"
+                  } text-xl`}
+                  aria-hidden="true"
+                />
+              </button>
+            </Tooltip>
             {openMenu === "theme" && (
               <div className="absolute right-0 top-12 z-50 w-52 rounded-xl border border-rose-border bg-surface p-2 shadow-xl">
                 <p className="px-3 py-2 text-[11px] font-semibold tracking-wider text-text-muted">
