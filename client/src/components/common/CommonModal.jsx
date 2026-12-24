@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
+import { QRSpinner } from "@/components/common/Loader";
 
 const SIZE_CLASSES = {
   sm: "max-w-sm",
@@ -164,10 +165,15 @@ const CommonModal = ({
                       BUTTON_VARIANTS[submitVariant] || BUTTON_VARIANTS.primary
                     }`}
                   >
-                    {submitLoading && (
-                      <i className="ph ph-spinner-gap animate-spin text-lg" />
+                    {submitLoading ? (
+                      <QRSpinner
+                        size={20}
+                        tone="light"
+                        label={"Please wait..."}
+                      />
+                    ) : (
+                      submitText
                     )}
-                    {submitLoading ? "Please wait..." : submitText}
                   </button>
                 )}
               </>

@@ -99,6 +99,9 @@ const Toasty = {
     UPDATE_SUCCESS: "Item updated successfully.",
     DELETE_SUCCESS: "Item deleted successfully.",
     ORDER_UPDATE_SUCCESS: "Item order updated successfully.",
+    INVALID_STATUS: "Invalid item status.",
+    AVAILABLE: "Item marked as available successfully.",
+    UNAVAILABLE: "Item marked as unavailable successfully.",
   },
   OTP: {
     SENT_SUCCESS: "Verification code sent successfully.",

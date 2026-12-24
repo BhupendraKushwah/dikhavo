@@ -6,8 +6,29 @@ import { categoryDAO, itemDAO, shopDAO, userDAO } from "../dao/index.js";
 import { hashPassword } from "../utils/password.utils.js";
 import handleError from "../utils/error.utils.js";
 import { verifyEmailVerificationToken } from "../utils/token.utils.js";
+import { deleteImage, uploadImage } from "../utils/cloudinary.utils.js";
 
+const LOW_STOCK_THRESHOLD = 5;
 const { ObjectId } = Types;
+
+const FIELDS = [
+  "categoryId",
+  "name",
+  "description",
+  "images",
+  "priceType",
+  "price",
+  "mrp",
+  "unit",
+  "variants",
+  "attributes",
+  "foodType",
+  "tags",
+  "stock",
+  "isAvailable",
+  "isFeatured",
+  "order",
+];
 
 const createShop = async (req, res) => {
   const { body } = req;
@@ -168,10 +189,121 @@ const createShop = async (req, res) => {
 };
 
 const createShopItems = async (req, res) => {
+  const uploadedImages = [];
   try {
-    console.log(req.params, req.body);
-  } catch (error) {}
+    const { shop, files, user, body } = req;
+    const payload = JSON.parse(body.payload);
+    const data = Object.fromEntries(
+      FIELDS.filter((f) => f in payload).map((f) => [f, payload[f]]),
+    );
+    if (data.foodType === "") data.foodType = undefined;
+    if (data.categoryId === "") data.categoryId = null;
+    if (data.stock) {
+      const { track, quantity } = data.stock;
+      delete data.stock;
+      if (track !== undefined) data["stock.track"] = track;
+      if (quantity !== undefined) data["stock.quantity"] = quantity;
+    }
+
+    const validation = await checkItem(data, shop._id);
+    if (!validation.success) {
+      return res.status(HttpStatus.BAD_REQUEST).json({
+        success: false,
+        message: validation.message,
+      });
+    }
+
+    if (shop.shopType !== "RESTAURANT") delete data.foodType;
+
+    const images = await Promise.all(
+      (files || []).map(async (file) => {
+        const image = await uploadImage(file.buffer, `shops/${shop._id}/items`);
+
+        uploadedImages.push(image.publicId);
+
+        return image;
+      }),
+    );
+
+    data.images = [...(data.images || []), ...images];
+
+    const item = await itemDAO.create({
+      ...data,
+      shopId: shop._id,
+    });
+
+    return res.status(HttpStatus.CREATED).json({
+      success: true,
+      data: item,
+    });
+  } catch (error) {
+    // Delete uploaded images if DB operation fails
+    await Promise.allSettled(uploadedImages.map(deleteImage));
+    handleError(res, filepath, "createShopItems", error, {
+      body: req.body,
+    });
+  }
 };
+
+async function checkItem(item, shopId) {
+  if (
+    item.categoryId &&
+    !(await categoryDAO.exists({
+      _id: item.categoryId,
+      isActive: true,
+      shopId,
+    }))
+  ) {
+    return {
+      success: false,
+      message: Toasty.CATEGORY.NOT_FOUND,
+    };
+  }
+
+  if (item.priceType === "on_request") {
+    item.price = undefined;
+    item.mrp = undefined;
+  }
+
+  if (item.mrp != null && item.price != null && item.mrp < item.price) {
+    return {
+      success: false,
+      message: "MRP must be greater than or equal to price",
+    };
+  }
+
+  const variants = item.variants ?? [];
+
+  if (variants.some((v) => v.mrp != null && v.mrp < v.price)) {
+    return {
+      success: false,
+      message: "Variant MRP must be greater than or equal to price",
+    };
+  }
+
+  const labels = variants.map((v) => v.label?.trim().toLowerCase());
+
+  if (new Set(labels).size !== labels.length) {
+    return {
+      success: false,
+      message: "Variants have duplicate name",
+    };
+  }
+
+  if (
+    item.images?.some(
+      (i) =>
+        !i.url || (i.publicId && !i.publicId.startsWith(`shops/${shopId}/`)),
+    )
+  ) {
+    return {
+      success: false,
+      message: "Invalid image",
+    };
+  }
+
+  return { success: true };
+}
 
 const createCategory = async (req, res) => {
   try {
@@ -833,7 +965,7 @@ const updateShopProfile = async (req, res) => {
     }
 
     if (!Object.keys(payload).length) {
-      return res.status(400).json({
+      return res.status(HttpStatus.BAD_REQUEST).json({
         success: false,
         message: Toasty.SHOP.NO_CHANGES,
       });
@@ -930,7 +1062,300 @@ const updateCategoryStatus = async (req, res) => {
       category,
     });
   } catch (error) {
-    handleError(res, error);
+    handleError(res, filepath, "updateCategoryStatus", error, {
+      params: req.params,
+      body: req.body,
+      shopId: req.shop._id,
+    });
+  }
+};
+
+const getItemsSummary = async (req, res) => {
+  try {
+    const shopId = req.shop._id;
+
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
+
+    const search = String(req.query.search || "").trim();
+    const category = String(req.query.category || "all");
+
+    // Base filter: all items belonging to this shop.
+    const baseFilter = { shopId };
+
+    // Filters used only for listing and pagination.
+    const itemFilter = {};
+
+    if (search) {
+      const searchRegex = new RegExp(
+        search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+        "i",
+      );
+
+      itemFilter.$or = [
+        { name: searchRegex },
+        { description: searchRegex },
+        { tags: searchRegex },
+      ];
+    }
+
+    if (category !== "all" && mongoose.Types.ObjectId.isValid(category)) {
+      itemFilter.categoryId = new mongoose.Types.ObjectId(category);
+    }
+
+    const [itemResult, categoryResult] = await Promise.all([
+      itemDAO.aggregate([
+        {
+          $match: baseFilter,
+        },
+        {
+          $facet: {
+            // Filtered and paginated items.
+            items: [
+              { $match: itemFilter },
+              { $sort: { order: 1, _id: 1 } },
+              { $skip: (page - 1) * limit },
+              { $limit: limit },
+              {
+                $project: {
+                  name: 1,
+                  categoryId: 1,
+                  foodType: 1,
+                  images: 1,
+                  description: 1,
+                  priceType: 1,
+                  price: 1,
+                  mrp: 1,
+                  unit: 1,
+                  variants: 1,
+                  isAvailable: 1,
+                  isFeatured: 1,
+                  stock: 1,
+                  tags: 1,
+                  order: 1,
+                },
+              },
+            ],
+
+            // Total count after search/category filters.
+            total: [{ $match: itemFilter }, { $count: "count" }],
+
+            // Stats across all items of this shop.
+            stats: [
+              {
+                $group: {
+                  _id: null,
+
+                  total: { $sum: 1 },
+
+                  live: {
+                    $sum: {
+                      $cond: [{ $eq: ["$isAvailable", true] }, 1, 0],
+                    },
+                  },
+
+                  hidden: {
+                    $sum: {
+                      $cond: [{ $ne: ["$isAvailable", true] }, 1, 0],
+                    },
+                  },
+
+                  lowStock: {
+                    $sum: {
+                      $cond: [
+                        {
+                          $and: [
+                            { $eq: ["$stock.track", true] },
+                            {
+                              $lte: [
+                                { $ifNull: ["$stock.quantity", 0] },
+                                LOW_STOCK_THRESHOLD,
+                              ],
+                            },
+                          ],
+                        },
+                        1,
+                        0,
+                      ],
+                    },
+                  },
+                },
+              },
+              {
+                $project: {
+                  _id: 0,
+                  total: 1,
+                  live: 1,
+                  hidden: 1,
+                  lowStock: 1,
+                },
+              },
+            ],
+          },
+        },
+      ]),
+
+      categoryDAO.aggregate([
+        {
+          $match: { shopId },
+        },
+        {
+          $facet: {
+            categories: [
+              { $sort: { order: 1, _id: 1 } },
+              {
+                $project: {
+                  _id: 1,
+                  name: 1,
+                  isActive: 1,
+                  order: 1,
+                },
+              },
+            ],
+          },
+        },
+      ]),
+    ]);
+
+    const itemData = itemResult[0] || {};
+    const categoryData = categoryResult[0] || {};
+
+    const stats = itemData.stats?.[0] || {
+      total: 0,
+      live: 0,
+      hidden: 0,
+      lowStock: 0,
+    };
+
+    return res.status(200).json({
+      success: true,
+      message: "Items summary fetched successfully.",
+      data: {
+        items: itemData.items || [],
+        categories: categoryData.categories || [],
+        stats,
+        total: itemData.total?.[0]?.count || 0,
+        page,
+        limit,
+        totalPages: Math.ceil((itemData.total?.[0]?.count || 0) / limit),
+      },
+    });
+  } catch (error) {
+    handleError(res, filepath, "getItemsSummary", error, {
+      params: req.params,
+      query: req.query,
+    });
+  }
+};
+
+const deleteItem = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(HttpStatus.BAD_REQUEST).json({
+        success: false,
+        message: Toasty.COMMON.INVALID_ID,
+      });
+    }
+
+    const item = await itemDAO.findOne({
+      _id: new ObjectId(id),
+      shopId: req.shop._id,
+    });
+
+    if (!item) {
+      return res.status(HttpStatus.NOT_FOUND).json({
+        success: false,
+        message: Toasty.ITEMS.NOT_FOUND,
+      });
+    }
+
+    if (item.images.length)
+      await Promise.all(item.images.map((img) => deleteImage(img.publicId)));
+
+    await itemDAO.deleteById(item._id);
+
+    return res.status(HttpStatus.OK).json({
+      success: true,
+      message: Toasty.ITEMS.DELETE_SUCCESS,
+    });
+  } catch (error) {
+    console.log(error);
+    handleError(res, filepath, "deleteItem", error, {
+      params: req.params,
+      shopId: req.shop._id,
+    });
+  }
+};
+
+const updateItemAvailability = async (req, res) => {
+  try {
+    const { itemId } = req.params;
+    const { isAvailable } = req.body;
+
+    const shopId = req.shop._id;
+
+    if (typeof isAvailable !== "boolean") {
+      return res.status(HttpStatus.BAD_REQUEST).json({
+        success: false,
+        message: Toasty.ITEMS.INVALID_STATUS,
+      });
+    }
+
+    const existingItems = await itemDAO.findOne({
+      _id: itemId,
+      shopId,
+    });
+
+    if (!existingItems) {
+      return res.status(HttpStatus.NOT_FOUND).json({
+        success: false,
+        message: Toasty.ITEMS.NOT_FOUND,
+      });
+    }
+
+    if (existingItems.isAvailable === isAvailable) {
+      return res.status(HttpStatus.OK).json({
+        success: true,
+        message: isAvailable
+          ? Toasty.ITEMS.AVAILABLE
+          : Toasty.ITEMS.UNAVAILABLE,
+      });
+    }
+
+    const item = await itemDAO.findOneAndUpdate(
+      {
+        _id: itemId,
+        shopId,
+      },
+      {
+        $set: { isAvailable },
+      },
+      {
+        new: true,
+        runValidators: true,
+      },
+    );
+
+    if (!item) {
+      return res.status(HttpStatus.NOT_FOUND).json({
+        success: false,
+        message: Toasty.ITEMS.NOT_FOUND,
+      });
+    }
+
+    return res.status(HttpStatus.OK).json({
+      success: true,
+      message: isAvailable ? Toasty.ITEMS.AVAILABLE : Toasty.ITEMS.UNAVAILABLE,
+      item,
+    });
+  } catch (error) {
+    console.log(error);
+    handleError(res, filepath, "updateItemAvailability", error, {
+      params: req.params,
+      shopId: req.shop._id,
+    });
   }
 };
 
@@ -945,4 +1370,7 @@ export default {
   publishShop,
   updateShopProfile,
   updateCategoryStatus,
+  getItemsSummary,
+  deleteItem,
+  updateItemAvailability,
 };

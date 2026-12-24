@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import CommonModal from "@/components/common/CommonModal";
+import { QRSpinner } from "@/components/common/Loader";
 
 const OTP_LENGTH = 6;
 const RESEND_DELAY = 30;
@@ -174,8 +175,7 @@ const OtpModal = ({
           >
             {resendLoading ? (
               <span className="inline-flex items-center gap-2">
-                <i className="ph ph-spinner-gap animate-spin" />
-                Sending...
+                <QRSpinner size={20} tone="light" label={"Sending..."} />
               </span>
             ) : timer > 0 ? (
               `Resend code in ${timer}s`

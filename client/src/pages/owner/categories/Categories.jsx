@@ -10,6 +10,7 @@ import toasty from "@/utils/toasty.utils";
 
 import CategoryForm from "./CategoryForm";
 import DeleteCategoryModal from "./DeleteCategoryModal";
+import SummaryCard from "@/components/common/SummayCard";
 
 const LIMIT = 20;
 
@@ -325,19 +326,22 @@ const Categories = () => {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <SummaryCard
           icon="ph-folders"
+          iconClass="bg-primary/10 text-primary"
           label="Total categories"
           value={stats.total}
         />
 
         <SummaryCard
           icon="ph-check-circle"
-          label="Active"
+          iconClass="bg-available/10 text-available"
+          label="Active categories"
           value={stats.active}
         />
 
         <SummaryCard
           icon="ph-eye-slash"
-          label="Hidden"
+          iconClass="bg-background text-text-muted"
+          label="Hidden categories"
           value={stats.inactive}
         />
       </div>
@@ -589,18 +593,5 @@ const Categories = () => {
     </div>
   );
 };
-
-// Summary Card
-const SummaryCard = ({ icon, label, value = 0 }) => (
-  <div className="rounded-2xl border border-rose-border bg-surface p-4">
-    <div className="flex size-9 items-center justify-center rounded-xl bg-rose-light text-primary">
-      <i className={`ph ${icon} text-xl`} />
-    </div>
-
-    <p className="mt-3 text-xl font-bold">{value}</p>
-
-    <p className="mt-1 text-xs text-text-muted">{label}</p>
-  </div>
-);
 
 export default Categories;

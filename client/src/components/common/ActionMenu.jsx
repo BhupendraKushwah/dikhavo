@@ -175,7 +175,7 @@ export default function ActionMenu({
         <>
           {/* Mobile backdrop */}
           <div
-            className="fixed inset-0 z-40 bg-primary/40 sm:hidden"
+            className="fixed inset-0 z-40 bg-black/50 sm:hidden"
             onClick={() => close(false)}
             aria-hidden="true"
           />
