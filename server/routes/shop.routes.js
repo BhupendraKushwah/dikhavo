@@ -32,6 +32,7 @@ router.delete("/categories/:categoryId", authorizeRoles(ROLES.OWNER), shopContro
 
 /* -------------------------------- Items ----------------------------------- */
 router.post("/items",authorizeRoles(ROLES.OWNER, ROLES.MANAGER),upload.array("images", 5), shopController.createShopItems);
+router.put("/item/:id",authorizeRoles(ROLES.OWNER, ROLES.MANAGER),upload.array("images", 5), shopController.editItem);
 router.delete("/item/:id",authorizeRoles(ROLES.OWNER),shopController.deleteItem);
 router.patch("/item/:itemId/availability",authorizeRoles(ROLES.OWNER,ROLES.MANAGER,ROLES.STAFF),shopController.updateItemAvailability);
 router.get("/items/summary",authorizeRoles(ROLES.OWNER, ROLES.MANAGER,ROLES.STAFF),shopController.getItemsSummary);

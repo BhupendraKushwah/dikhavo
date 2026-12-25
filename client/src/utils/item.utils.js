@@ -109,6 +109,35 @@ export const SHOP_TYPE_META = {
   },
 };
 
+export const SECTIONS = {
+  BASICS: "basics",
+  OPTIONS: "options",
+  MORE: "more",
+};
+
+export const SECTION_FIELDS = {
+  [SECTIONS.BASICS]: [
+    "name",
+    "categoryId",
+    "foodType",
+    "priceType",
+    "price",
+    "mrp",
+    "unit",
+    "description",
+    "images",
+  ],
+  [SECTIONS.OPTIONS]: ["variants", "attributes"],
+  [SECTIONS.MORE]: [
+    "tags",
+    "stock",
+    "stockQuantity",
+    "order",
+    "isAvailable",
+    "isFeatured",
+  ],
+};
+
 export const formatRupee = (amount) =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
@@ -264,6 +293,8 @@ export const validateItemForm = (values) => {
       mrpNum < priceNum
     ) {
       errors.mrp = "MRP must be ≥ price.";
+    } else if (mrpNum > SCHEMA_LIMITS.PRICE_MAX) {
+      errors.mrp = "MRP exceeds allowed limit.";
     }
   }
 
@@ -286,10 +317,18 @@ export const validateItemForm = (values) => {
     const vp = String(v.price ?? "").trim() === "" ? null : Number(v.price);
     if (vp === null || !Number.isFinite(vp) || vp < 0) {
       rowErr.price = "Valid price required";
+    } else if (vp > SCHEMA_LIMITS.PRICE_MAX) {
+      rowErr.price = "Price exceeds allowed limit.";
     }
     const vm = String(v.mrp ?? "").trim() === "" ? null : Number(v.mrp);
-    if (vm !== null && vp !== null && Number.isFinite(vp) && vm < vp) {
-      rowErr.mrp = "MRP ≥ price";
+    if (vm !== null) {
+      if (!Number.isFinite(vm) || vm < 0) {
+        rowErr.mrp = "Valid MRP required";
+      } else if (vp !== null && Number.isFinite(vp) && vm < vp) {
+        rowErr.mrp = "MRP ≥ price";
+      } else if (vm > SCHEMA_LIMITS.PRICE_MAX) {
+        rowErr.mrp = "MRP exceeds allowed limit.";
+      }
     }
     if (Object.keys(rowErr).length) {
       variantRowErrors[idx] = rowErr;

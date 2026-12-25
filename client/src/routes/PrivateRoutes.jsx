@@ -10,6 +10,7 @@ const ManagerDashboard = lazy(() => import("@/pages/manager/Dashboard"));
 const StaffDashboard = lazy(() => import("@/pages/staff/Dashboard"));
 const SetupPage = lazy(() => import("@/components/onboarding/SetupPage.jsx"));
 const Categories = lazy(() => import("../pages/owner/categories/Categories"));
+const Items = lazy(() => import("../pages/shop/items/Items"));
 const ShopProfile = lazy(() => import("../pages/shop/ShopProfile"));
 
 const PrivateRoutes = [
@@ -37,7 +38,7 @@ const PrivateRoutes = [
           { path: PATHS.OWNER.DASHBOARD, element: <OwnerDashboard /> },
           { path: PATHS.OWNER.SHOP, element: <ShopProfile /> },
           { path: PATHS.OWNER.CATEGORIES, element: <Categories /> },
-          { path: PATHS.OWNER.ITEMS, element: <>Items</> },
+          { path: PATHS.OWNER.ITEMS, element: <Items /> },
           { path: PATHS.OWNER.QR, element: <>QR Code</> },
           { path: PATHS.OWNER.USERS, element: <Team /> },
           { path: PATHS.OWNER.REPORTS, element: <>Analytics</> },
@@ -55,7 +56,7 @@ const PrivateRoutes = [
         children: [
           { path: PATHS.MANAGER.DASHBOARD, element: <ManagerDashboard /> },
           { path: PATHS.MANAGER.CATEGORIES, element: <>Categories</> },
-          { path: PATHS.MANAGER.ITEMS, element: <>Items</> },
+          { path: PATHS.MANAGER.ITEMS, element: <Items /> },
           { path: PATHS.MANAGER.QR, element: <>QR Code</> },
           { path: PATHS.MANAGER.USERS, element: <Team /> },
           { path: PATHS.MANAGER.REPORTS, element: <>Analytics</> },

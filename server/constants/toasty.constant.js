@@ -102,6 +102,7 @@ const Toasty = {
     INVALID_STATUS: "Invalid item status.",
     AVAILABLE: "Item marked as available successfully.",
     UNAVAILABLE: "Item marked as unavailable successfully.",
+    NAME_EXIST: "Item name already exist.",
   },
   OTP: {
     SENT_SUCCESS: "Verification code sent successfully.",

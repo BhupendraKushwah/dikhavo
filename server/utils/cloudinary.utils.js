@@ -22,10 +22,10 @@ export const uploadImage = (buffer, folder = "dikhavo") => {
   });
 };
 
-export const deleteImage = async (publicId) => {
-  if (!publicId) return;
+export const deleteImage = async (data) => {
+  if (!data) return;
 
-  return cloudinary.uploader.destroy(publicId, {
+  return cloudinary.uploader.destroy(data.publicId, {
     resource_type: "image",
   });
 };

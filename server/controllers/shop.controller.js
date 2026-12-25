@@ -2,7 +2,13 @@ const filepath = "server/controllers/shop.controller.js";
 import mongoose, { Types } from "mongoose";
 import Toasty from "../constants/toasty.constant.js";
 import HttpStatus from "../constants/http-status.constant.js";
-import { categoryDAO, itemDAO, shopDAO, userDAO } from "../dao/index.js";
+import {
+  activityLogDAO,
+  categoryDAO,
+  itemDAO,
+  shopDAO,
+  userDAO,
+} from "../dao/index.js";
 import { hashPassword } from "../utils/password.utils.js";
 import handleError from "../utils/error.utils.js";
 import { verifyEmailVerificationToken } from "../utils/token.utils.js";
@@ -35,6 +41,7 @@ const createShop = async (req, res) => {
   let user;
   let shop;
 
+  let session;
   try {
     const {
       ownerName,
@@ -157,11 +164,16 @@ const createShop = async (req, res) => {
       isActive: true,
       theme: "system",
     };
-
-    shop = await shopDAO.create(shopObj);
-    user = await userDAO.create({
-      ...userObj,
-      shopId: shop._id,
+    session = await mongoose.startSession();
+    await session.withTransaction(async () => {
+      shop = await shopDAO.create(shopObj, { session });
+      user = await userDAO.create(
+        {
+          ...userObj,
+          shopId: shop._id,
+        },
+        { session },
+      );
     });
 
     const userResponse = user.toObject();
@@ -176,20 +188,20 @@ const createShop = async (req, res) => {
       },
     });
   } catch (error) {
-    if (user?._id) await userDAO.deleteById(user._id);
-    if (shop?._id) await shopDAO.deleteById(shop._id);
-
     handleError(res, filepath, "createShop", error, {
       body: {
         email: body.email,
         shopName: body.shopName,
       },
     });
+  } finally {
+    await session?.endSession();
   }
 };
 
 const createShopItems = async (req, res) => {
   const uploadedImages = [];
+  let session;
   try {
     const { shop, files, user, body } = req;
     const payload = JSON.parse(body.payload);
@@ -198,6 +210,10 @@ const createShopItems = async (req, res) => {
     );
     if (data.foodType === "") data.foodType = undefined;
     if (data.categoryId === "") data.categoryId = null;
+    if (data.priceType === "on_request") {
+      data.price = undefined;
+      data.mrp = undefined;
+    }
     if (data.stock) {
       const { track, quantity } = data.stock;
       delete data.stock;
@@ -227,14 +243,21 @@ const createShopItems = async (req, res) => {
 
     data.images = [...(data.images || []), ...images];
 
-    const item = await itemDAO.create({
-      ...data,
-      shopId: shop._id,
+    let item;
+    session = await mongoose.startSession();
+    await session.withTransaction(async () => {
+      item = await itemDAO.create(
+        {
+          ...data,
+          shopId: shop._id,
+        },
+        { session },
+      );
     });
 
     return res.status(HttpStatus.CREATED).json({
       success: true,
-      data: item,
+      item,
     });
   } catch (error) {
     // Delete uploaded images if DB operation fails
@@ -242,17 +265,195 @@ const createShopItems = async (req, res) => {
     handleError(res, filepath, "createShopItems", error, {
       body: req.body,
     });
+  } finally {
+    await session?.endSession();
   }
 };
 
-async function checkItem(item, shopId) {
+const editItem = async (req, res) => {
+  const uploadedImages = [];
+  let removedImage;
+  let session;
+  try {
+    const { shop, files, user, clientIp, body, params } = req;
+
+    const { id } = params;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(HttpStatus.BAD_REQUEST).json({
+        success: false,
+        message: Toasty.COMMON.INVALID_ID,
+      });
+    }
+
+    if (String(user.shopId) !== String(shop._id)) {
+      return res.status(HttpStatus.FORBIDDEN).json({
+        success: false,
+        message: Toasty.SHOP.ACCESS_DENIED,
+      });
+    }
+
+    session = await mongoose.startSession();
+    await session.withTransaction(async () => {
+      const item = await itemDAO.findOne(
+        {
+          _id: new ObjectId(id),
+          shopId: shop._id,
+        },
+        { session },
+      );
+
+      if (!item) {
+        const error = new Error(Toasty.ITEMS.NOT_FOUND);
+        error.statusCode = HttpStatus.NOT_FOUND;
+        throw error;
+      }
+
+      const payload = JSON.parse(body.payload);
+      const data = Object.fromEntries(
+        FIELDS.filter((f) => f in payload).map((f) => [f, payload[f]]),
+      );
+      if (data.foodType === "") data.foodType = undefined;
+      if (data.categoryId === "") data.categoryId = null;
+      if (data.priceType === "on_request") {
+        data.price = undefined;
+        data.mrp = undefined;
+      }
+
+      if (Array.isArray(data.variants) && data.variants.length) {
+        data.price = Math.min(...data.variants.map((v) => v.price));
+        data.mrp = Math.min(...data.variants.map((v) => v.mrp));
+      }
+
+      if (data.stock) {
+        const { track, quantity } = data.stock;
+        delete data.stock;
+        if (track !== undefined) data["stock.track"] = track;
+        if (quantity !== undefined) data["stock.quantity"] = quantity;
+      }
+
+      const validation = await checkItem(data, shop._id, item, session);
+      if (!validation.success) {
+        const error = new Error(validation.message);
+        error.statusCode = HttpStatus.BAD_REQUEST;
+        throw error;
+      }
+
+      if (shop.shopType !== "RESTAURANT") delete data.foodType;
+
+      if (data.name !== undefined) {
+        const escapedName = data.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+        const isItemExist = await itemDAO.exists(
+          {
+            name: new RegExp(`^${escapedName}$`, "i"),
+            shopId: shop._id,
+            _id: { $ne: item._id },
+          },
+          { session },
+        );
+
+        if (isItemExist) {
+          const error = new Error(Toasty.ITEMS.NAME_EXIST);
+          error.statusCode = HttpStatus.CONFLICT;
+          throw error;
+        }
+      }
+
+      const retainedImageId = new Set(
+        (data.images || []).map((img) => img.publicId),
+      );
+
+      removedImage = item.images.filter(
+        (img) => !retainedImageId.has(img.publicId),
+      );
+
+      const images = await Promise.all(
+        (files || []).map(async (file) => {
+          const image = await uploadImage(
+            file.buffer,
+            `shops/${shop._id}/items`,
+          );
+
+          uploadedImages.push(image.publicId);
+
+          return image;
+        }),
+      );
+
+      data.images = [...data.images, ...images];
+
+      await itemDAO.updateOne(
+        {
+          _id: item._id,
+          shopId: shop._id,
+        },
+        {
+          $set: data,
+        },
+        { session },
+      );
+
+      const activityLog = {
+        shopId: shop._id,
+        performedBy: user._id,
+        action: "ITEM_UPDATED",
+        entityType: "ITEM",
+        entityId: id,
+        description: `Updated item details: ${data.name ?? item.name}`,
+        metadata: {
+          name: data.name ?? item.name,
+          previousName: item.name,
+          shopId: shop._id,
+          userId: user._id,
+        },
+        ipAddress: clientIp,
+        userAgent: req.get("user-agent"),
+      };
+
+      await activityLogDAO.create(activityLog, { session });
+    });
+
+    await Promise.allSettled(removedImage.map(deleteImage));
+
+    return res.status(HttpStatus.OK).json({
+      success: true,
+      message: Toasty.ITEMS.UPDATE_SUCCESS,
+    });
+  } catch (error) {
+    await Promise.allSettled(uploadedImages.map(deleteImage));
+    handleError(res, filepath, "editItem", error, {
+      body: req.body,
+      params: req.params,
+      shopId: req.shop._id,
+      userId: req.user._id,
+    });
+  } finally {
+    await session?.endSession();
+  }
+};
+
+async function checkItem(item, shopId, existingItem = null, session = null) {
+  const existingData = existingItem?.toObject
+    ? existingItem.toObject()
+    : existingItem || {};
+
+  const data = {
+    ...existingData,
+    ...item,
+  };
+
+  // Category validation
   if (
-    item.categoryId &&
-    !(await categoryDAO.exists({
-      _id: item.categoryId,
-      isActive: true,
-      shopId,
-    }))
+    data.categoryId &&
+    !(await categoryDAO.exists(
+      {
+        _id: data.categoryId,
+        isActive: true,
+        shopId,
+      },
+      session ? { session } : {},
+    ))
   ) {
     return {
       success: false,
@@ -260,28 +461,32 @@ async function checkItem(item, shopId) {
     };
   }
 
-  if (item.priceType === "on_request") {
-    item.price = undefined;
-    item.mrp = undefined;
-  }
-
-  if (item.mrp != null && item.price != null && item.mrp < item.price) {
+  // Price validation
+  if (data.priceType === "on_request") {
+    data.price = undefined;
+    data.mrp = undefined;
+  } else if (data.mrp != null && data.price != null && data.mrp < data.price) {
     return {
       success: false,
       message: "MRP must be greater than or equal to price",
     };
   }
 
-  const variants = item.variants ?? [];
+  // Variant validation
+  const variants = data.variants ?? [];
 
-  if (variants.some((v) => v.mrp != null && v.mrp < v.price)) {
+  if (
+    variants.some(
+      (variant) => variant.mrp != null && variant.mrp < variant.price,
+    )
+  ) {
     return {
       success: false,
       message: "Variant MRP must be greater than or equal to price",
     };
   }
 
-  const labels = variants.map((v) => v.label?.trim().toLowerCase());
+  const labels = variants.map((variant) => variant.label?.trim().toLowerCase());
 
   if (new Set(labels).size !== labels.length) {
     return {
@@ -290,10 +495,12 @@ async function checkItem(item, shopId) {
     };
   }
 
+  // Image validation
   if (
-    item.images?.some(
-      (i) =>
-        !i.url || (i.publicId && !i.publicId.startsWith(`shops/${shopId}/`)),
+    data.images?.some(
+      (image) =>
+        !image.url ||
+        (image.publicId && !image.publicId.startsWith(`shops/${shopId}/`)),
     )
   ) {
     return {
@@ -302,10 +509,18 @@ async function checkItem(item, shopId) {
     };
   }
 
-  return { success: true };
+  return {
+    success: true,
+    data: {
+      price: data.price,
+      mrp: data.mrp,
+    },
+  };
 }
 
 const createCategory = async (req, res) => {
+  let session;
+  let createdCategories;
   try {
     const { categories = [] } = req.body;
     if (!categories.length || categories.some((c) => !c.name?.trim())) {
@@ -314,30 +529,30 @@ const createCategory = async (req, res) => {
         message: Toasty.CATEGORIES.REQUIRED_FIELDS_MISSING,
       });
     }
+    session = await mongoose.startSession();
+    await session.withTransaction(async () => {
+      const lastCategory = await categoryDAO.findOne(
+        { shopId: req.shop._id },
+        {
+          sort: "-order",
+          select: "order",
+          lean: true,
+          session,
+        },
+      );
 
-    if (categories.some((c) => !c.image?.trim())) {
-      // Need to implement after client req
-    }
+      const categoryPayload = categories.map((c, idx) => ({
+        shopId: req.shop._id,
+        name: c.name,
+        description: c.description,
+        order: lastCategory ? lastCategory.order + (idx + 1) : idx + 1,
+        isActive: true,
+      }));
 
-    const lastCategory = await categoryDAO.findOne(
-      { shopId: req.shop._id },
-      {
-        sort: "-order",
-        select: "order",
-        lean: true,
-      },
-    );
-
-    const categoryPayload = categories.map((c, idx) => ({
-      shopId: req.shop._id,
-      name: c.name,
-      description: c.description,
-      order: lastCategory ? lastCategory.order + (idx + 1) : idx + 1,
-      isActive: true,
-    }));
-
-    const createdCategories = await categoryDAO.bulkCreate(categoryPayload, {
-      return: true,
+      createdCategories = await categoryDAO.bulkCreate(categoryPayload, {
+        session,
+        return: true,
+      });
     });
 
     res.status(HttpStatus.CREATED).send({
@@ -350,10 +565,13 @@ const createCategory = async (req, res) => {
       params: req.params,
       body: req.body,
     });
+  } finally {
+    await session?.endSession();
   }
 };
 
 const updateCategory = async (req, res) => {
+  let session;
   try {
     const { categoryId } = req.params;
     const { name, description, image, isActive } = req.body;
@@ -410,42 +628,47 @@ const updateCategory = async (req, res) => {
         message: Toasty.SHOP.ACCESS_DENIED,
       });
     }
+    let updatedCategory;
 
-    const category = await categoryDAO.findOne({
-      _id: new ObjectId(categoryId),
-      shopId: req.shop._id,
-    });
+    session = await mongoose.startSession();
+    await session.withTransaction(async () => {
+      const category = await categoryDAO.findOne(
+        {
+          _id: new ObjectId(categoryId),
+          shopId: req.shop._id,
+        },
+        { session },
+      );
 
-    if (!category) {
-      return res.status(HttpStatus.NOT_FOUND).json({
-        success: false,
-        message: Toasty.CATEGORIES.NOT_FOUND,
-      });
-    }
-
-    // Check duplicate name only when the name is being changed.
-    if (updateData.name) {
-      const existingCategory = await categoryDAO.findOne({
-        shopId: req.shop._id,
-        _id: { $ne: category._id },
-        name: updateData.name,
-      });
-
-      if (existingCategory) {
-        return res.status(HttpStatus.CONFLICT).json({
-          success: false,
-          message: Toasty.CATEGORIES.NAME_ALREADY_EXISTS,
-        });
+      if (!category) {
+        const error = new Error(Toasty.CATEGORIES.NOT_FOUND);
+        error.statusCode = HttpStatus.NOT_FOUND;
+        throw error;
       }
-    }
 
-    const updatedCategory = await categoryDAO.updateById(
-      category._id,
-      updateData,
-      {
+      // Check duplicate name only when the name is being changed.
+      if (updateData.name) {
+        const existingCategory = await categoryDAO.findOne(
+          {
+            shopId: req.shop._id,
+            _id: { $ne: category._id },
+            name: updateData.name,
+          },
+          { session },
+        );
+
+        if (existingCategory) {
+          const error = new Error(Toasty.CATEGORIES.NAME_ALREADY_EXISTS);
+          error.statusCode = HttpStatus.CONFLICT;
+          throw error;
+        }
+      }
+
+      updatedCategory = await categoryDAO.updateById(category._id, updateData, {
+        session,
         return: true,
-      },
-    );
+      });
+    });
 
     return res.status(HttpStatus.OK).json({
       success: true,
@@ -457,6 +680,8 @@ const updateCategory = async (req, res) => {
       params: req.params,
       body: req.body,
     });
+  } finally {
+    await session?.endSession();
   }
 };
 
@@ -594,6 +819,7 @@ const getCategories = async (req, res) => {
 };
 
 const updateCategoryOrder = async (req, res) => {
+  let session;
   try {
     const { categoryIds } = req.body;
 
@@ -611,31 +837,36 @@ const updateCategoryOrder = async (req, res) => {
 
     const shopId = req.shop._id;
 
-    const categories = await categoryDAO.findAll({
-      shopId,
-      _id: { $in: categoryIds.map((id) => new ObjectId(id)) },
-    });
-
-    if (categories.length !== categoryIds.length) {
-      return res.status(HttpStatus.BAD_REQUEST).json({
-        success: false,
-        message: Toasty.CATEGORIES.INVALID_CATEGORY_IDS,
-      });
-    }
-
-    const bulkOperations = categoryIds.map((id, index) => ({
-      updateOne: {
-        filter: {
-          _id: new ObjectId(id),
+    session = await mongoose.startSession();
+    await session.withTransaction(async () => {
+      const categories = await categoryDAO.findAll(
+        {
           shopId,
+          _id: { $in: categoryIds.map((id) => new ObjectId(id)) },
         },
-        update: {
-          $set: { order: index + 1 },
-        },
-      },
-    }));
+        { session },
+      );
 
-    await categoryDAO.bulkWrite(bulkOperations);
+      if (categories.length !== categoryIds.length) {
+        const error = new Error(Toasty.CATEGORIES.INVALID_CATEGORY_IDS);
+        error.statusCode = HttpStatus.BAD_REQUEST;
+        throw error;
+      }
+
+      const bulkOperations = categoryIds.map((id, index) => ({
+        updateOne: {
+          filter: {
+            _id: new ObjectId(id),
+            shopId,
+          },
+          update: {
+            $set: { order: index + 1 },
+          },
+        },
+      }));
+
+      await categoryDAO.bulkWrite(bulkOperations, { session });
+    });
 
     return res.status(HttpStatus.OK).json({
       success: true,
@@ -645,10 +876,13 @@ const updateCategoryOrder = async (req, res) => {
     handleError(res, filepath, "updateCategoryOrder", error, {
       body: req.body,
     });
+  } finally {
+    await session?.endSession();
   }
 };
 
 const deleteCategory = async (req, res) => {
+  let session;
   try {
     const { categoryId } = req.params;
 
@@ -659,32 +893,39 @@ const deleteCategory = async (req, res) => {
       });
     }
 
-    const category = await categoryDAO.findOne({
-      _id: new ObjectId(categoryId),
-      shopId: req.shop._id,
+    session = await mongoose.startSession();
+    await session.withTransaction(async () => {
+      const category = await categoryDAO.findOne(
+        {
+          _id: new ObjectId(categoryId),
+          shopId: req.shop._id,
+        },
+        { session },
+      );
+
+      if (!category) {
+        const error = new Error(Toasty.CATEGORIES.NOT_FOUND);
+        error.statusCode = HttpStatus.NOT_FOUND;
+        throw error;
+      }
+
+      // Check whether category has associated items.
+      const hasItems = await itemDAO.exists(
+        {
+          shopId: req.shop._id,
+          categoryId: category._id,
+        },
+        { session },
+      );
+
+      if (hasItems) {
+        const error = new Error(Toasty.CATEGORIES.HAS_ITEMS);
+        error.statusCode = HttpStatus.CONFLICT;
+        throw error;
+      }
+
+      await categoryDAO.deleteById(category._id, { session });
     });
-
-    if (!category) {
-      return res.status(HttpStatus.NOT_FOUND).json({
-        success: false,
-        message: Toasty.CATEGORIES.NOT_FOUND,
-      });
-    }
-
-    // Check whether category has associated items.
-    const hasItems = await itemDAO.exists({
-      shopId: req.shop._id,
-      categoryId: category._id,
-    });
-
-    if (hasItems) {
-      return res.status(HttpStatus.CONFLICT).json({
-        success: false,
-        message: Toasty.CATEGORIES.HAS_ITEMS,
-      });
-    }
-
-    await categoryDAO.deleteById(category._id);
 
     return res.status(HttpStatus.OK).json({
       success: true,
@@ -694,6 +935,8 @@ const deleteCategory = async (req, res) => {
     handleError(res, filepath, "deleteCategory", error, {
       params: req.params,
     });
+  } finally {
+    await session?.endSession();
   }
 };
 
@@ -930,6 +1173,7 @@ const publishShop = async (req, res) => {
 };
 
 const updateShopProfile = async (req, res) => {
+  let session;
   try {
     const { user, body } = req;
 
@@ -971,20 +1215,26 @@ const updateShopProfile = async (req, res) => {
       });
     }
 
-    const shop = await shopDAO.updateById(user.shopId, payload);
+    let shop;
+    session = await mongoose.startSession();
+    await session.withTransaction(async () => {
+      shop = await shopDAO.updateById(user.shopId, payload, { session });
 
-    if (!shop) {
-      return res.status(404).json({
-        success: false,
-        message: Toasty.SHOP.NOT_FOUND,
-      });
-    }
-
-    if (payload.mobile !== undefined) {
-      await userDAO.updateById(user._id, {
-        contact: payload.mobile,
-      });
-    }
+      if (!shop) {
+        const error = new Error(Toasty.SHOP.NOT_FOUND);
+        error.statusCode = HttpStatus.NOT_FOUND;
+        throw error;
+      }
+      if (payload.mobile !== undefined) {
+        await userDAO.updateById(
+          user._id,
+          {
+            contact: payload.mobile,
+          },
+          { session },
+        );
+      }
+    });
 
     return res.status(200).json({
       success: true,
@@ -996,10 +1246,13 @@ const updateShopProfile = async (req, res) => {
       body: req.body,
       shopId: req.user?.shopId,
     });
+  } finally {
+    await session?.endSession();
   }
 };
 
 const updateCategoryStatus = async (req, res) => {
+  let session;
   try {
     const { categoryId } = req.params;
     const { isActive } = req.body;
@@ -1011,46 +1264,54 @@ const updateCategoryStatus = async (req, res) => {
         message: Toasty.CATEGORY.INVALID_STATUS,
       });
     }
+    let category;
+    let notFound = false;
+    let unchanged = false;
 
-    const existingCategory = await categoryDAO.findOne({
-      _id: categoryId,
-      shopId,
+    session = await mongoose.startSession();
+    await session.withTransaction(async () => {
+      const existingCategory = await categoryDAO.findOne(
+        { _id: categoryId, shopId },
+        { session },
+      );
+
+      if (!existingCategory) {
+        notFound = true;
+        return;
+      }
+
+      if (existingCategory.isActive === isActive) {
+        unchanged = true;
+        return;
+      }
+
+      category = await categoryDAO.findOneAndUpdate(
+        {
+          _id: categoryId,
+          shopId,
+          isActive: existingCategory.isActive,
+        },
+        { $set: { isActive } },
+        {
+          session,
+          new: true,
+          runValidators: true,
+        },
+      );
     });
 
-    if (!existingCategory) {
-      return res.status(HttpStatus.NOT_FOUND).json({
-        success: false,
-        message: Toasty.CATEGORY.NOT_FOUND,
-      });
+    if (notFound) {
+      const error = new Error(Toasty.CATEGORY.NOT_FOUND);
+      error.statusCode = HttpStatus.CONFLICT;
+      throw error;
     }
 
-    if (existingCategory.isActive === isActive) {
+    if (unchanged) {
       return res.status(HttpStatus.OK).json({
         success: true,
         message: isActive
           ? Toasty.CATEGORY.ACTIVATED
           : Toasty.CATEGORY.DEACTIVATED,
-      });
-    }
-
-    const category = await categoryDAO.findOneAndUpdate(
-      {
-        _id: categoryId,
-        shopId,
-      },
-      {
-        $set: { isActive },
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-
-    if (!category) {
-      return res.status(HttpStatus.NOT_FOUND).json({
-        success: false,
-        message: Toasty.CATEGORY.NOT_FOUND,
       });
     }
 
@@ -1067,6 +1328,8 @@ const updateCategoryStatus = async (req, res) => {
       body: req.body,
       shopId: req.shop._id,
     });
+  } finally {
+    await session?.endSession();
   }
 };
 
@@ -1113,13 +1376,29 @@ const getItemsSummary = async (req, res) => {
             // Filtered and paginated items.
             items: [
               { $match: itemFilter },
+              {
+                $lookup: {
+                  from: "categories",
+                  localField: "categoryId",
+                  foreignField: "_id",
+                  as: "category",
+                  pipeline: [{ $project: { _id: 1, name: 1 } }],
+                },
+              },
               { $sort: { order: 1, _id: 1 } },
               { $skip: (page - 1) * limit },
               { $limit: limit },
               {
+                $unwind: {
+                  path: "$category",
+                  preserveNullAndEmptyArrays: true, // left join jaisa behave kare
+                },
+              },
+              {
                 $project: {
                   name: 1,
                   categoryId: 1,
+                  categoryName: "$category.name",
                   foodType: 1,
                   images: 1,
                   description: 1,
@@ -1249,6 +1528,7 @@ const getItemsSummary = async (req, res) => {
 };
 
 const deleteItem = async (req, res) => {
+  let session;
   try {
     const { id } = req.params;
 
@@ -1258,23 +1538,44 @@ const deleteItem = async (req, res) => {
         message: Toasty.COMMON.INVALID_ID,
       });
     }
+    let item;
 
-    const item = await itemDAO.findOne({
-      _id: new ObjectId(id),
-      shopId: req.shop._id,
+    session = await mongoose.startSession();
+    await session.withTransaction(async () => {
+      item = await itemDAO.findOne(
+        {
+          _id: new ObjectId(id),
+          shopId: req.shop._id,
+        },
+        { session },
+      );
+
+      if (!item) {
+        const error = new Error(Toasty.ITEMS.NOT_FOUND);
+        error.statusCode = HttpStatus.NOT_FOUND;
+        throw error;
+      }
+
+      await itemDAO.deleteById(item._id, { session });
+      await activityLogDAO.create(
+        {
+          shopId: req.shop._id,
+          performedBy: req.user._id,
+          action: "ITEM_DELETED",
+          entityType: "ITEM",
+          entityId: item._id,
+          description: `Deleted item: ${item.name}`,
+          metadata: {
+            name: item.name,
+          },
+          ipAddress: req.clientIp,
+          userAgent: req.get("user-agent"),
+        },
+        { session },
+      );
     });
 
-    if (!item) {
-      return res.status(HttpStatus.NOT_FOUND).json({
-        success: false,
-        message: Toasty.ITEMS.NOT_FOUND,
-      });
-    }
-
-    if (item.images.length)
-      await Promise.all(item.images.map((img) => deleteImage(img.publicId)));
-
-    await itemDAO.deleteById(item._id);
+    if (item.images.length) await Promise.all(item.images.map(deleteImage));
 
     return res.status(HttpStatus.OK).json({
       success: true,
@@ -1286,10 +1587,13 @@ const deleteItem = async (req, res) => {
       params: req.params,
       shopId: req.shop._id,
     });
+  } finally {
+    await session?.endSession();
   }
 };
 
 const updateItemAvailability = async (req, res) => {
+  let session;
   try {
     const { itemId } = req.params;
     const { isAvailable } = req.body;
@@ -1303,19 +1607,50 @@ const updateItemAvailability = async (req, res) => {
       });
     }
 
-    const existingItems = await itemDAO.findOne({
-      _id: itemId,
-      shopId,
+    let item;
+    let notFound = false;
+    let unchanged = false;
+
+    session = await mongoose.startSession();
+    await session.withTransaction(async () => {
+      const existingItem = await itemDAO.findOne(
+        { _id: itemId, shopId },
+        { session },
+      );
+
+      if (!existingItem) {
+        notFound = true;
+        return;
+      }
+
+      if (existingItem.isAvailable === isAvailable) {
+        unchanged = true;
+        return;
+      }
+
+      item = await itemDAO.findOneAndUpdate(
+        {
+          _id: itemId,
+          shopId,
+          isAvailable: existingItem.isAvailable,
+        },
+        { $set: { isAvailable } },
+        {
+          session,
+          new: true,
+          runValidators: true,
+        },
+      );
     });
 
-    if (!existingItems) {
+    if (notFound) {
       return res.status(HttpStatus.NOT_FOUND).json({
         success: false,
         message: Toasty.ITEMS.NOT_FOUND,
       });
     }
 
-    if (existingItems.isAvailable === isAvailable) {
+    if (unchanged) {
       return res.status(HttpStatus.OK).json({
         success: true,
         message: isAvailable
@@ -1324,24 +1659,10 @@ const updateItemAvailability = async (req, res) => {
       });
     }
 
-    const item = await itemDAO.findOneAndUpdate(
-      {
-        _id: itemId,
-        shopId,
-      },
-      {
-        $set: { isAvailable },
-      },
-      {
-        new: true,
-        runValidators: true,
-      },
-    );
-
     if (!item) {
-      return res.status(HttpStatus.NOT_FOUND).json({
+      return res.status(HttpStatus.CONFLICT).json({
         success: false,
-        message: Toasty.ITEMS.NOT_FOUND,
+        message: Toasty.ITEMS.INVALID_STATUS,
       });
     }
 
@@ -1351,17 +1672,19 @@ const updateItemAvailability = async (req, res) => {
       item,
     });
   } catch (error) {
-    console.log(error);
     handleError(res, filepath, "updateItemAvailability", error, {
       params: req.params,
       shopId: req.shop._id,
     });
+  } finally {
+    await session?.endSession();
   }
 };
 
 export default {
   createShop,
   createShopItems,
+  editItem,
   createCategory,
   updateCategory,
   getCategories,

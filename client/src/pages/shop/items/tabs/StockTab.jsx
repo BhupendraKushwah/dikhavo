@@ -160,11 +160,7 @@ const StockVisibilityTab = ({
               />
             </div>
 
-            {errors.stock?.quantity?.message ? (
-              <p className="pb-2 text-xs text-unavailable">
-                {errors.stock.quantity.message}
-              </p>
-            ) : isLowStock ? (
+            {isLowStock ? (
               <p className="pb-2 text-xs font-medium text-unavailable">
                 {Number(stock.quantity) === 0
                   ? "Shows as Out of stock"

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useFieldArray, useForm, useWatch } from "react-hook-form";
+
 import toasty from "@/utils/toasty.utils";
 import { QRSpinner } from "@/components/common/Loader";
 
@@ -12,17 +13,72 @@ import {
 } from "@/utils/item.utils";
 
 import axios from "@/services/api/axios";
+
 import BasicInfoTab from "./tabs/BasicInfoTab";
 import VariantsTab from "./tabs/VariantsTab";
 import StockVisibilityTab from "./tabs/StockTab";
+import { SECTION_FIELDS } from "../../../utils/item.utils";
 
-const TAB_ORDER = ["basics", "options", "more"];
+/* -------------------------------------------------------------------------- */
+/*                              Form Section                                  */
+/* -------------------------------------------------------------------------- */
 
-const TABS = [
-  { id: "basics", label: "Basic info" },
-  { id: "options", label: "Variants & details" },
-  { id: "more", label: "Stock & tags" },
-];
+const FormSection = ({
+  id,
+  title,
+  description,
+  expanded,
+  onToggle,
+  hasError,
+  children,
+}) => {
+  return (
+    <section
+      id={`item-section-${id}`}
+      className="scroll-mt-4 overflow-hidden rounded-xl border border-rose-border bg-surface"
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        aria-controls={`item-section-content-${id}`}
+        className="flex min-h-16 w-full items-center justify-between gap-3 p-4 text-left transition hover:bg-rose-light/20"
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-semibold text-text-primary">{title}</h3>
+
+            {hasError && (
+              <span
+                aria-label="Contains errors"
+                className="size-2 shrink-0 rounded-full bg-unavailable"
+              />
+            )}
+          </div>
+
+          <p className="mt-1 text-xs text-text-muted">{description}</p>
+        </div>
+
+        <i
+          className={`ph ph-caret-${expanded ? "up" : "down"} text-text-muted shrink-0 text-lg transition-transform duration-200`}
+        />
+      </button>
+
+      {expanded && (
+        <div
+          id={`item-section-content-${id}`}
+          className="border-t border-rose-border p-3.5 sm:p-4"
+        >
+          {children}
+        </div>
+      )}
+    </section>
+  );
+};
+
+/* -------------------------------------------------------------------------- */
+/*                                Item Modal                                   */
+/* -------------------------------------------------------------------------- */
 
 const ItemModal = ({
   isOpen,
@@ -41,7 +97,12 @@ const ItemModal = ({
   const modalRef = useRef(null);
   const firstInputRef = useRef(null);
 
-  const [activeTab, setActiveTab] = useState("basics");
+  const [expandedSections, setExpandedSections] = useState({
+    basics: true,
+    options: false,
+    more: false,
+  });
+
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [tagDraft, setTagDraft] = useState("");
   const [expandedSkuRows, setExpandedSkuRows] = useState({});
@@ -57,12 +118,13 @@ const ItemModal = ({
     setValue,
     setError,
     clearErrors,
-    formState: { errors, isDirty, isSubmitting },
+    formState: { errors, isDirty, isSubmitting, submitCount },
   } = useForm({
     defaultValues: createEmptyFormValues(shopType),
     mode: "onChange",
-    reValidateMode: "onChange",
   });
+
+  /* ----------------------------- Field Arrays ----------------------------- */
 
   const {
     fields: variantFields,
@@ -82,6 +144,8 @@ const ItemModal = ({
     name: "attributes",
   });
 
+  /* ------------------------------- Form Data ------------------------------ */
+
   const values = useWatch({ control }) || createEmptyFormValues(shopType);
 
   const variants = values.variants || [];
@@ -96,6 +160,51 @@ const ItemModal = ({
       })),
     [categories],
   );
+
+  /* ----------------------------- Section State ---------------------------- */
+
+  const toggleSection = useCallback((section) => {
+    setExpandedSections((previous) => ({
+      ...previous,
+      [section]: !previous[section],
+    }));
+  }, []);
+
+  const expandSection = useCallback((section) => {
+    setExpandedSections((previous) => ({
+      ...previous,
+      [section]: true,
+    }));
+
+    setConfirmDiscard(false);
+  }, []);
+
+  const resetSections = useCallback(() => {
+    setExpandedSections({
+      basics: true,
+      options: false,
+      more: false,
+    });
+  }, []);
+
+  const scrollToSection = useCallback((section) => {
+    requestAnimationFrame(() => {
+      document.getElementById(`item-section-${section}`)?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    });
+  }, []);
+
+  const goToSection = useCallback(
+    (section) => {
+      expandSection(section);
+      scrollToSection(section);
+    },
+    [expandSection, scrollToSection],
+  );
+
+  /* ------------------------------ Form Helpers ---------------------------- */
 
   const updateValue = useCallback(
     (name, value) => {
@@ -115,13 +224,17 @@ const ItemModal = ({
       : createEmptyFormValues(shopType);
 
     reset(defaultValues);
-    setActiveTab("basics");
+
+    resetSections();
+
     setTagDraft("");
     setExpandedSkuRows({});
     setConfirmDiscard(false);
-  }, [isEdit, item, shopType, reset]);
+    setKeepOpen(false);
+  }, [isEdit, item, shopType, reset, resetSections]);
 
-  // Initialize form whenever modal opens or item changes.
+  /* ---------------------------- Initialize Form --------------------------- */
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -134,11 +247,13 @@ const ItemModal = ({
     return () => clearTimeout(timer);
   }, [isOpen, resetForm]);
 
-  // Lock background scrolling while modal is open.
+  /* ---------------------------- Body Scroll Lock -------------------------- */
+
   useEffect(() => {
     if (!isOpen) return;
 
     const previousOverflow = document.body.style.overflow;
+
     document.body.style.overflow = "hidden";
 
     return () => {
@@ -146,7 +261,28 @@ const ItemModal = ({
     };
   }, [isOpen]);
 
-  // Escape key and focus trap.
+  /* ---------------------------- Close Handling ---------------------------- */
+
+  const handleClose = useCallback(() => {
+    if (isSubmitting) return;
+
+    if (isDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+
+    onClose?.();
+    triggerRef?.current?.focus();
+  }, [isDirty, isSubmitting, onClose, triggerRef]);
+
+  const discardChanges = () => {
+    setConfirmDiscard(false);
+    onClose?.();
+    triggerRef?.current?.focus();
+  };
+
+  /* --------------------------- Keyboard Handling -------------------------- */
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -188,86 +324,34 @@ const ItemModal = ({
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
     };
-  });
+  }, [isOpen, handleClose]);
 
-  const handleClose = useCallback(() => {
-    if (isSubmitting) return;
+  /* ---------------------------- Error Handling ---------------------------- */
 
-    if (isDirty) {
-      setConfirmDiscard(true);
-      return;
+  const getSectionForError = (formErrors) => {
+    for (const [section, fields] of Object.entries(SECTION_FIELDS)) {
+      if (fields.some((field) => formErrors[field])) {
+        return section;
+      }
     }
-
-    onClose?.();
-    triggerRef?.current?.focus();
-  }, [isDirty, isSubmitting, onClose, triggerRef]);
-
-  const discardChanges = () => {
-    setConfirmDiscard(false);
-    onClose?.();
-    triggerRef?.current?.focus();
-  };
-
-  const goToTab = (tab) => {
-    setActiveTab(tab);
-    setConfirmDiscard(false);
-  };
-
-  const getTabForError = (formErrors) => {
-    if (
-      formErrors.name ||
-      formErrors.categoryId ||
-      formErrors.foodType ||
-      formErrors.priceType ||
-      formErrors.price ||
-      formErrors.mrp ||
-      formErrors.unit ||
-      formErrors.description ||
-      formErrors.images
-    ) {
-      return "basics";
-    }
-
-    if (formErrors.variants || formErrors.attributes) {
-      return "options";
-    }
-
-    if (
-      formErrors.tags ||
-      formErrors.stock ||
-      formErrors.order ||
-      formErrors.isAvailable ||
-      formErrors.isFeatured
-    ) {
-      return "more";
-    }
-
     return "basics";
   };
 
   const onInvalid = (formErrors) => {
-    const targetTab = getTabForError(formErrors);
+    const targetSection = getSectionForError(formErrors);
 
-    setActiveTab(targetTab);
+    goToSection(targetSection);
 
-    const firstError = Object.keys(formErrors)[0];
+    setTimeout(() => {
+      const firstInvalid = modalRef.current?.querySelector(
+        '[aria-invalid="true"]',
+      );
 
-    if (firstError) {
-      setTimeout(() => {
-        const element = modalRef.current?.querySelector(
-          `[name="${firstError}"]`,
-        );
-
-        element?.focus();
-      }, 100);
-    }
+      firstInvalid?.focus();
+    }, 200);
   };
 
-  useEffect(() => {
-    if (!Object.keys(errors).length) return;
-
-    clearErrors();
-  }, [values]);
+  /* ------------------------------- Save Item ------------------------------ */
 
   const onValid = async (formValues) => {
     const validationErrors = validateItemForm(formValues);
@@ -302,29 +386,29 @@ const ItemModal = ({
           return;
         }
 
-        setError(field, {
+        const fieldName = field === "stockQuantity" ? "stock.quantity" : field;
+
+        setError(fieldName, {
           type: "manual",
           message,
         });
       });
 
-      setActiveTab(
-        [
-          "name",
-          "categoryId",
-          "foodType",
-          "priceType",
-          "price",
-          "mrp",
-          "unit",
-          "description",
-          "images",
-        ].includes(firstError)
-          ? "basics"
-          : ["variants", "attributes"].includes(firstError)
-            ? "options"
-            : "more",
-      );
+      const targetSection = SECTION_FIELDS.basics.includes(firstError)
+        ? "basics"
+        : SECTION_FIELDS.options.includes(firstError)
+          ? "options"
+          : "more";
+
+      goToSection(targetSection);
+
+      setTimeout(() => {
+        const firstInvalid = modalRef.current?.querySelector(
+          '[aria-invalid="true"]',
+        );
+
+        firstInvalid?.focus();
+      }, 200);
 
       return;
     }
@@ -341,7 +425,10 @@ const ItemModal = ({
         ...payload,
         images: payload.images
           .filter((image) => !image.file)
-          .map(({ url, publicId }) => ({ url, publicId })),
+          .map(({ url, publicId }) => ({
+            url,
+            publicId,
+          })),
       }),
     );
 
@@ -353,16 +440,11 @@ const ItemModal = ({
 
     try {
       const response = isEdit
-        ? await axios.put(`/shop/items/${item._id}`, formData)
+        ? await axios.put(`/shop/item/${item._id}`, formData)
         : await axios.post("/shop/items", formData);
 
-      const savedItem =
-        response.data?.data?.item ||
-        response.data?.data ||
-        response.data?.item ||
-        payload;
+      const savedItem = response.data?.item || payload;
 
-      // Parent can update its list or invalidate the query.
       await onSave?.(savedItem, {
         keepOpen: !isEdit && keepOpen,
       });
@@ -374,7 +456,9 @@ const ItemModal = ({
         nextValues.unit = formValues.unit;
 
         reset(nextValues);
-        setActiveTab("basics");
+
+        resetSections();
+
         setTagDraft("");
         setExpandedSkuRows({});
         setKeepOpen(false);
@@ -393,35 +477,54 @@ const ItemModal = ({
     }
   };
 
-  const tabErrors = {
-    basics: Boolean(
-      errors.name ||
-      errors.categoryId ||
-      errors.foodType ||
-      errors.priceType ||
-      errors.price ||
-      errors.mrp ||
-      errors.unit ||
-      errors.description ||
-      errors.images,
-    ),
+  /* ------------------------------ Error States ---------------------------- */
 
-    options: Boolean(errors.variants || errors.attributes),
+  const sectionErrors = useMemo(() => {
+    return {
+      basics: SECTION_FIELDS.basics.some((field) => errors[field]),
+      options: SECTION_FIELDS.options.some((field) => errors[field]),
+      more: SECTION_FIELDS.more.some((field) => errors[field]),
+    };
+  }, [errors]);
 
-    more: Boolean(
-      errors.tags ||
-      errors.stock ||
-      errors.order ||
-      errors.isAvailable ||
-      errors.isFeatured,
-    ),
-  };
+  useEffect(() => {
+    if (submitCount === 0) return;
+
+    const validationErrors = validateItemForm(values);
+
+    // Remove previous variant errors only.
+    clearErrors("variants");
+
+    // General variant error.
+    if (validationErrors.variants) {
+      setError("variants", {
+        type: "manual",
+        message: validationErrors.variants,
+      });
+    }
+
+    // Individual variant errors.
+    Object.entries(validationErrors.variantRows || {}).forEach(
+      ([index, rowErrors]) => {
+        Object.entries(rowErrors).forEach(([field, message]) => {
+          setError(`variants.${index}.${field}`, {
+            type: "manual",
+            message,
+          });
+        });
+      },
+    );
+  }, [values.variants, values, submitCount, clearErrors, setError]);
 
   if (!isOpen) return null;
 
+  /* ------------------------------------------------------------------------ */
+  /*                                  Render                                  */
+  /* ------------------------------------------------------------------------ */
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 sm:p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           handleClose();
@@ -433,10 +536,16 @@ const ItemModal = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby="item-modal-title"
-        className=" flex h-[95dvh] max-h-[95dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-2xl border border-rose-border bg-surface shadow-xl sm:h-auto sm:max-h-[90dvh] sm:rounded-2xl"
+        className="
+          flex h-[100dvh] max-h-[100dvh] w-full max-w-3xl
+          flex-col overflow-hidden bg-surface shadow-xl
+          sm:h-auto sm:max-h-[90dvh] sm:rounded-2xl
+          sm:border sm:border-rose-border
+        "
       >
         {/* Header */}
-        <header className="flex items-center justify-between border-b border-rose-border px-4 py-4 sm:px-6">
+
+        <header className="flex shrink-0 items-center justify-between border-b border-rose-border px-4 py-4 sm:px-6">
           <div>
             <h2
               id="item-modal-title"
@@ -446,7 +555,7 @@ const ItemModal = ({
             </h2>
 
             <p className="mt-1 text-xs text-text-muted">
-              Add product information, pricing and availability.
+              Add basic information and other details if needed.
             </p>
           </div>
 
@@ -455,59 +564,32 @@ const ItemModal = ({
             onClick={handleClose}
             disabled={isSubmitting}
             aria-label="Close modal"
-            className="rounded-lg p-2 text-text-muted transition hover:bg-background hover:text-text-primary"
+            className="flex size-10 shrink-0 items-center justify-center rounded-lg text-text-muted transition hover:bg-background hover:text-text-primary disabled:opacity-50"
           >
-            <span aria-hidden="true">✕</span>
+            <i className="ph ph-x text-lg" />
           </button>
         </header>
 
-        {/* Tabs */}
-        <nav
-          aria-label="Item form sections"
-          className="flex gap-1 overflow-x-auto border-b border-rose-border px-4 sm:px-6"
-        >
-          {TABS.map((tab) => {
-            const isActive = activeTab === tab.id;
-
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => goToTab(tab.id)}
-                className={[
-                  "relative shrink-0 px-3 py-3 text-sm font-medium transition",
-                  isActive
-                    ? "text-primary"
-                    : "text-text-muted hover:text-text-primary",
-                ].join(" ")}
-              >
-                <span className="flex items-center gap-2">
-                  {tab.label}
-
-                  {tabErrors[tab.id] && (
-                    <span
-                      aria-label="Contains errors"
-                      className="h-2 w-2 rounded-full bg-unavailable"
-                    />
-                  )}
-                </span>
-
-                {isActive && (
-                  <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-primary" />
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
         {/* Form */}
+
         <form
           onSubmit={handleSubmit(onValid, onInvalid)}
           className="flex min-h-0 flex-1 flex-col"
           noValidate
         >
-          <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-6">
-            {activeTab === "basics" && (
+          {/* Scrollable Sections */}
+
+          <div className="flex-1 space-y-3 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6 sm:py-5">
+            {/* Basic Information */}
+
+            <FormSection
+              id="basics"
+              title="Basic information"
+              description="Item name, category, photo and pricing"
+              expanded={expandedSections.basics}
+              onToggle={() => toggleSection("basics")}
+              hasError={sectionErrors.basics}
+            >
               <BasicInfoTab
                 control={control}
                 register={register}
@@ -516,12 +598,21 @@ const ItemModal = ({
                 meta={meta}
                 categoryOptions={categoryOptions}
                 firstInputRef={firstInputRef}
-                onGoToVariants={() => goToTab("options")}
+                onGoToVariants={() => goToSection("options")}
                 onUpdateValue={updateValue}
               />
-            )}
+            </FormSection>
 
-            {activeTab === "options" && (
+            {/* Variants and Extra Details */}
+
+            <FormSection
+              id="options"
+              title="Variants & extra details"
+              description="Sizes, portions, SKU and additional specifications"
+              expanded={expandedSections.options}
+              onToggle={() => toggleSection("options")}
+              hasError={sectionErrors.options}
+            >
               <VariantsTab
                 control={control}
                 register={register}
@@ -538,9 +629,18 @@ const ItemModal = ({
                 expandedSkuRows={expandedSkuRows}
                 setExpandedSkuRows={setExpandedSkuRows}
               />
-            )}
+            </FormSection>
 
-            {activeTab === "more" && (
+            {/* Stock and Other Settings */}
+
+            <FormSection
+              id="more"
+              title="Stock & other settings"
+              description="Availability, inventory, search tags and display order"
+              expanded={expandedSections.more}
+              onToggle={() => toggleSection("more")}
+              hasError={sectionErrors.more}
+            >
               <StockVisibilityTab
                 control={control}
                 register={register}
@@ -551,12 +651,13 @@ const ItemModal = ({
                 setTagDraft={setTagDraft}
                 onUpdateValue={updateValue}
               />
-            )}
+            </FormSection>
           </div>
 
-          {/* Discard confirmation */}
+          {/* Discard Confirmation */}
+
           {confirmDiscard && (
-            <div className="border-t border-rose-border bg-rose-light px-4 py-3 sm:px-6">
+            <div className="shrink-0 border-t border-rose-border bg-rose-light px-4 py-3 sm:px-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-semibold text-text-primary">
@@ -572,7 +673,7 @@ const ItemModal = ({
                   <button
                     type="button"
                     onClick={() => setConfirmDiscard(false)}
-                    className="rounded-lg border border-field px-3 py-2 text-sm font-medium text-text-primary"
+                    className="min-h-10 rounded-lg border border-field px-3 text-sm font-medium text-text-primary"
                   >
                     Keep editing
                   </button>
@@ -580,7 +681,7 @@ const ItemModal = ({
                   <button
                     type="button"
                     onClick={discardChanges}
-                    className="rounded-lg bg-unavailable px-3 py-2 text-sm font-medium text-white"
+                    className="min-h-10 rounded-lg bg-unavailable px-3 text-sm font-medium text-white"
                   >
                     Discard
                   </button>
@@ -589,76 +690,60 @@ const ItemModal = ({
             </div>
           )}
 
-          {/* Footer */}
-          <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-rose-border bg-surface px-4 py-3 sm:px-6">
-            <div className="flex items-center gap-2">
-              {isEdit && (
+          {/* Sticky Footer */}
+
+          <footer
+            className="
+              sticky bottom-0 z-10 flex shrink-0 flex-col-reverse gap-3
+              border-t border-rose-border bg-surface px-3 py-3
+              pb-[max(12px,env(safe-area-inset-bottom))]
+              sm:flex-row sm:items-center sm:justify-between sm:px-6
+            "
+          >
+            <div className="flex items-center justify-between gap-3">
+              {isEdit ? (
                 <button
                   type="button"
                   onClick={() => onDelete?.(item._id)}
-                  disabled={isSubmitting}
-                  className="rounded-lg px-3 py-2 text-sm font-medium text-unavailable transition hover:bg-unavailable/10 disabled:opacity-50"
+                  disabled={isSubmitting || deleteLoading}
+                  className="min-h-11 rounded-lg px-3 text-sm font-medium text-unavailable transition hover:bg-unavailable/10 disabled:opacity-50"
                 >
                   {deleteLoading ? (
-                    <QRSpinner size={20} tone="light" label={"Deleting..."} />
+                    <QRSpinner size={20} tone="light" label="Deleting..." />
                   ) : (
                     "Delete"
                   )}
                 </button>
-              )}
-
-              {!isEdit && (
-                <label className="flex cursor-pointer items-center gap-2 text-sm text-text-muted">
+              ) : (
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-text-muted">
                   <input
                     type="checkbox"
                     checked={keepOpen}
                     onChange={(event) => setKeepOpen(event.target.checked)}
-                    className="accent-primary"
+                    className="size-4 accent-primary"
                   />
                   Add another
                 </label>
               )}
             </div>
 
-            <div className="ml-auto flex items-center gap-2">
-              {activeTab !== "basics" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const currentIndex = TAB_ORDER.indexOf(activeTab);
-                    setActiveTab(TAB_ORDER[currentIndex - 1]);
-                  }}
-                  className="rounded-lg border border-field px-4 py-2 text-sm font-medium text-text-primary transition hover:bg-background"
-                >
-                  Back
-                </button>
-              )}
-
-              {activeTab !== "more" ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const currentIndex = TAB_ORDER.indexOf(activeTab);
-                    setActiveTab(TAB_ORDER[currentIndex + 1]);
-                  }}
-                  className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white transition hover:opacity-90"
-                >
-                  Continue
-                </button>
-              ) : (
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="rounded-lg bg-primary px-5 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {isSubmitting
-                    ? "Saving..."
-                    : isEdit
-                      ? "Save changes"
-                      : "Add item"}
-                </button>
-              )}
-            </div>
+            <button
+              type="submit"
+              disabled={isSubmitting}
+              className="
+                min-h-11 w-full rounded-xl bg-primary px-6
+                text-sm font-semibold text-white transition
+                hover:opacity-90 disabled:cursor-not-allowed
+                disabled:opacity-60
+                sm:ml-auto sm:w-auto
+              "
+            >
+              {isSubmitting
+                ? "Saving..."
+                : isEdit
+                  ? "Save changes"
+                  : "Save item"}
+            </button>
           </footer>
         </form>
       </section>
