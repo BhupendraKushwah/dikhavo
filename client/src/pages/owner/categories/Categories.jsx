@@ -1,16 +1,17 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import axios from "@/services/api/axios";
 import Loader from "@/components/common/Loader";
 import CustomSelectField from "@/components/common/custom-fields/CustomSelectField";
 import ActionMenu from "@/components/common/ActionMenu";
+import SummaryCard from "@/components/common/SummayCard";
 import useDebounce from "@/hooks/useDebounce";
+import useInfiniteScroll from "@/hooks/useInfiniteScroll";
 import toasty from "@/utils/toasty.utils";
 
 import CategoryForm from "./CategoryForm";
 import DeleteCategoryModal from "./DeleteCategoryModal";
-import SummaryCard from "@/components/common/SummayCard";
 
 const LIMIT = 20;
 
@@ -19,33 +20,26 @@ const STATUS_OPTIONS = [
   { value: false, label: "Inactive" },
 ];
 
-const Categories = () => {
-  const [categories, setCategories] = useState([]);
-  const [stats, setStats] = useState({
-    total: 0,
-    active: 0,
-    inactive: 0,
-  });
+const INITIAL_STATS = {
+  total: 0,
+  active: 0,
+  inactive: 0,
+};
 
-  const [loading, setLoading] = useState(true);
-  const [initialLoading, setInitialLoading] = useState(true);
+const Categories = () => {
+  const [stats, setStats] = useState(INITIAL_STATS);
+
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [reordering, setReordering] = useState(false);
 
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [deleteCategory, setDeleteCategory] = useState(null);
-
   const [isOpen, setIsOpen] = useState(false);
 
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
   const [refresh, setRefresh] = useState(0);
 
-  const totalPages = Math.ceil(total / LIMIT);
-
-  // Filter form
   const { control: filterControl } = useForm({
     defaultValues: {
       status: null,
@@ -58,63 +52,53 @@ const Categories = () => {
   });
 
   const statusValue = statusFilter?.value ?? undefined;
-
   const debouncedSearch = useDebounce(search, 300);
 
-  // Reset pagination when filters change
-  useEffect(() => {
-    setPage(1);
-  }, [debouncedSearch, statusValue]);
+  const hasFilters = Boolean(
+    debouncedSearch.trim() || statusValue !== undefined,
+  );
 
-  // Fetch categories
-  useEffect(() => {
-    const controller = new AbortController();
+  // Fetch categories for infinite scroll.
+  const fetchItems = useCallback(
+    async ({ page, limit }) => {
+      const { data } = await axios.get("/shop/categories", {
+        params: {
+          page,
+          limit,
+          search: debouncedSearch.trim(),
+          isActive: statusValue,
+        },
+      });
 
-    const fetchCategories = async () => {
-      try {
-        setLoading(true);
-
-        const { data } = await axios.get("/shop/categories", {
-          params: {
-            page,
-            limit: LIMIT,
-            search: debouncedSearch.trim(),
-            isActive: statusValue,
-          },
-          signal: controller.signal,
-        });
-
-        if (!data.success) {
-          throw new Error(data.message);
-        }
-
-        setCategories(data.categories || []);
-        setStats(
-          data.stats || {
-            total: 0,
-            active: 0,
-            inactive: 0,
-          },
-        );
-        setTotal(data.total || 0);
-      } catch (error) {
-        if (error.code !== "ERR_CANCELED") {
-          toasty.error(
-            error.response?.data?.message || "Unable to fetch categories.",
-          );
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-          setInitialLoading(false);
-        }
+      if (!data.success) {
+        throw new Error(data.message || "Unable to fetch categories.");
       }
-    };
 
-    fetchCategories();
+      const categories = data.categories || [];
+      const total = Number(data.total ?? 0);
 
-    return () => controller.abort();
-  }, [page, debouncedSearch, statusValue, refresh]);
+      setStats(data.stats || INITIAL_STATS);
+
+      return {
+        items: categories,
+        hasMore: page * limit < total,
+      };
+    },
+    [debouncedSearch, statusValue, refresh],
+  );
+
+  const {
+    items: categories,
+    loading,
+    error,
+    containerRef,
+    setItems,
+    loadMore,
+    Sentinel,
+  } = useInfiniteScroll({
+    fetchFn: fetchItems,
+    limit: LIMIT,
+  });
 
   const refreshCategories = () => {
     setRefresh((prev) => prev + 1);
@@ -132,7 +116,7 @@ const Categories = () => {
     setSelectedCategory(null);
   };
 
-  // Create / Update category
+  // Create / Update category.
   const onSubmit = async (values, category) => {
     try {
       setSaving(true);
@@ -167,7 +151,7 @@ const Categories = () => {
       }
 
       if (!data.success) {
-        throw new Error(data.message);
+        throw new Error(data.message || "Unable to save categories.");
       }
 
       toasty.success(data.message || "Categories saved successfully.");
@@ -177,14 +161,16 @@ const Categories = () => {
       refreshCategories();
     } catch (error) {
       toasty.error(
-        error.response?.data?.message || "Unable to save categories.",
+        error.response?.data?.message ||
+          error.message ||
+          "Unable to save categories.",
       );
     } finally {
       setSaving(false);
     }
   };
 
-  // Toggle category status
+  // Toggle category status.
   const toggleStatus = async (category) => {
     try {
       const { data } = await axios.patch(
@@ -195,18 +181,21 @@ const Categories = () => {
       );
 
       if (!data.success) {
-        throw new Error(data.message);
+        throw new Error(data.message || "Unable to update status.");
       }
 
       toasty.success(data.message || "Category status updated.");
-
       refreshCategories();
     } catch (error) {
-      toasty.error(error.response?.data?.message || "Unable to update status.");
+      toasty.error(
+        error.response?.data?.message ||
+          error.message ||
+          "Unable to update status.",
+      );
     }
   };
 
-  // Delete category
+  // Delete category.
   const handleDelete = async () => {
     if (!deleteCategory) return;
 
@@ -218,30 +207,30 @@ const Categories = () => {
       );
 
       if (!data.success) {
-        throw new Error(data.message);
+        throw new Error(data.message || "Unable to delete category.");
       }
 
       toasty.success(data.message || "Category deleted successfully.");
 
       setDeleteCategory(null);
-
-      if (categories.length === 1 && page > 1) {
-        setPage((prev) => prev - 1);
-      } else {
-        refreshCategories();
-      }
+      refreshCategories();
     } catch (error) {
       toasty.error(
-        error.response?.data?.message || "Unable to delete category.",
+        error.response?.data?.message ||
+          error.message ||
+          "Unable to delete category.",
       );
     } finally {
       setDeleting(false);
     }
   };
 
-  // Reordering is allowed only when all categories are visible
+  // Reordering is allowed only when all categories fit in one batch.
   const canReorder =
-    !debouncedSearch.trim() && statusValue === undefined && total <= LIMIT;
+    !debouncedSearch.trim() &&
+    statusValue === undefined &&
+    stats.total <= LIMIT &&
+    categories.length === stats.total;
 
   const moveCategory = async (index, direction) => {
     const nextIndex = index + direction;
@@ -260,7 +249,7 @@ const Categories = () => {
 
     [updated[index], updated[nextIndex]] = [updated[nextIndex], updated[index]];
 
-    setCategories(updated);
+    setItems(updated);
 
     try {
       setReordering(true);
@@ -270,44 +259,116 @@ const Categories = () => {
       });
 
       if (!data.success) {
-        throw new Error(data.message);
+        throw new Error(data.message || "Unable to reorder categories.");
       }
 
       if (data.categories) {
-        setCategories(data.categories);
+        setItems(data.categories);
       }
 
       toasty.success(data.message || "Category order updated.");
     } catch (error) {
-      setCategories(previous);
+      setItems(previous);
 
       toasty.error(
-        error.response?.data?.message || "Unable to reorder categories.",
+        error.response?.data?.message ||
+          error.message ||
+          "Unable to reorder categories.",
       );
     } finally {
       setReordering(false);
     }
   };
 
-  // Initial loading
-  if (initialLoading) {
+  const renderOrderControls = (index) => (
+    <div className="flex shrink-0 flex-col">
+      <button
+        type="button"
+        disabled={!canReorder || index === 0 || reordering}
+        onClick={() => moveCategory(index, -1)}
+        className="flex size-5 items-center justify-center text-text-muted transition hover:text-primary disabled:cursor-not-allowed disabled:opacity-30"
+        aria-label="Move category up"
+        title={canReorder ? "Move up" : "Clear filters to reorder categories"}
+      >
+        <i className="ph ph-caret-up text-sm" />
+      </button>
+
+      <button
+        type="button"
+        disabled={!canReorder || index === categories.length - 1 || reordering}
+        onClick={() => moveCategory(index, 1)}
+        className="flex size-5 items-center justify-center text-text-muted transition hover:text-primary disabled:cursor-not-allowed disabled:opacity-30"
+        aria-label="Move category down"
+      >
+        <i className="ph ph-caret-down text-sm" />
+      </button>
+    </div>
+  );
+
+  const renderStatus = (isActive) => (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${
+        isActive
+          ? "bg-available/10 text-available"
+          : "bg-background text-text-muted"
+      }`}
+    >
+      <span
+        className={`size-1.5 rounded-full ${
+          isActive ? "bg-available" : "bg-text-muted"
+        }`}
+      />
+      {isActive ? "Active" : "Hidden"}
+    </span>
+  );
+
+  const renderActions = (category) => (
+    <ActionMenu
+      iconOnly
+      label="Actions"
+      name={category.name}
+      actions={[
+        {
+          key: "status",
+          label: category.isActive ? "Hide category" : "Show category",
+          icon: category.isActive ? "ph ph-eye-slash" : "ph ph-eye",
+          onSelect: () => toggleStatus(category),
+        },
+        {
+          key: "edit",
+          label: "Edit category",
+          icon: "ph ph-pencil-simple",
+          onSelect: () => openModal(category),
+        },
+        {
+          key: "delete",
+          label: "Delete category",
+          icon: "ph ph-trash",
+          danger: true,
+          onSelect: () => setDeleteCategory(category),
+        },
+      ]}
+    />
+  );
+
+  if (loading && categories.length === 0 && !error) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center">
+      <div className="flex h-full min-h-0 items-center justify-center">
         <Loader size={40} label="Loading categories..." />
       </div>
     );
   }
 
-  const hasFilters = Boolean(search.trim() || statusValue !== undefined);
-
   return (
-    <div className="flex h-full min-h-0 flex-col gap-6 overflow-hidden text-text-primary">
-      {/* Header */}
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">Categories</h1>
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden text-text-primary sm:gap-5">
+      {/* Page Header */}
+      <header className="flex shrink-0 items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold tracking-tight sm:text-2xl">
+            Categories
+          </h1>
 
-          <p className="mt-1 text-sm text-text-muted">
+          <p className="mt-1 text-xs text-text-muted sm:text-sm">
             Organize your products into categories.
           </p>
         </div>
@@ -315,52 +376,56 @@ const Categories = () => {
         <button
           type="button"
           onClick={() => openModal()}
-          className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-white transition hover:bg-primary/90"
+          className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl bg-primary px-3.5 text-sm font-semibold text-white transition hover:bg-primary/90 sm:h-11 sm:px-4"
         >
           <i className="ph ph-plus text-lg" />
-          Add category
+          <span className="hidden sm:inline">Add category</span>
+          <span className="sm:hidden">Add</span>
         </button>
       </header>
 
       {/* Summary */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <section
+        aria-label="Category summary"
+        className="grid shrink-0 grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3"
+      >
         <SummaryCard
           icon="ph-folders"
-          iconClass="bg-primary/10 text-primary"
+          tone="accent"
           label="Total categories"
           value={stats.total}
         />
 
         <SummaryCard
           icon="ph-check-circle"
-          iconClass="bg-available/10 text-available"
+          tone="success"
           label="Active categories"
           value={stats.active}
         />
 
         <SummaryCard
           icon="ph-eye-slash"
-          iconClass="bg-background text-text-muted"
+          tone="muted"
           label="Hidden categories"
           value={stats.inactive}
         />
-      </div>
+      </section>
 
       {/* Search and Filter */}
-      <div className="flex flex-col gap-2 rounded-2xl bg-surface px-3 py-2.5 sm:flex-row">
-        <div className="relative w-full">
-          <i className="ph ph-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-text-muted" />
+      <section className="flex shrink-0 flex-col gap-2 rounded-2xl border border-rose-border bg-surface p-2.5 sm:flex-row sm:items-center">
+        <div className="relative min-w-0 flex-1">
+          <i className="ph ph-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-lg text-text-muted" />
 
           <input
             type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search categories..."
-            className="h-11 w-full rounded-xl border border-field bg-background pl-9 pr-3 text-sm outline-none transition focus:border-primary"
+            className="h-10 w-full rounded-xl border border-field bg-background pl-9 pr-3 text-sm outline-none transition placeholder:text-text-muted focus:border-primary"
           />
         </div>
 
-        <div className="min-w-36">
+        <div className="w-full sm:w-44 sm:shrink-0">
           <CustomSelectField
             name="status"
             control={filterControl}
@@ -371,35 +436,35 @@ const Categories = () => {
             placeholder="All Status"
           />
         </div>
-      </div>
+      </section>
 
-      {/* Category List */}
-      <section className="overflow-hidden rounded-2xl border border-rose-border bg-surface">
-        {/* List Header */}
-        <div className="flex items-center justify-between border-b border-rose-border px-5 py-4">
-          <div>
-            <h2 className="text-sm font-bold">Your categories</h2>
-
-            <p className="mt-1 text-xs text-text-muted">
-              Manage visibility and display order.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {loading && (
-              <span className="size-3 animate-spin rounded-full border-2 border-primary/20 border-t-primary" />
-            )}
-
-            <span className="text-xs font-medium text-text-muted">
-              {total} items
+      {/* Category List Panel */}
+      <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-rose-border bg-surface">
+        {/* Desktop Table Header */}
+        {categories.length > 0 && (
+          <div className="hidden shrink-0 grid-cols-[minmax(0,1fr)_100px_110px_48px] items-center gap-3 border-b border-rose-border bg-background/60 px-5 py-2.5 md:grid">
+            <span className="text-[10px] font-bold tracking-wider text-text-muted uppercase">
+              Category
+            </span>
+            <span className="text-[10px] font-bold tracking-wider text-text-muted uppercase">
+              Items
+            </span>
+            <span className="text-[10px] font-bold tracking-wider text-text-muted uppercase">
+              Status
+            </span>
+            <span className="text-right text-[10px] font-bold tracking-wider text-text-muted uppercase">
+              Actions
             </span>
           </div>
-        </div>
+        )}
 
-        <div className="max-h-105 overflow-y-auto overscroll-contain">
-          {/* Empty State */}
-          {categories.length === 0 ? (
-            <div className="flex flex-col items-center px-5 py-16 text-center">
+        {/* Scrollable List Body */}
+        <div
+          ref={containerRef}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        >
+          {categories.length === 0 && !loading && !error ? (
+            <div className="flex min-h-64 flex-col items-center justify-center px-5 py-12 text-center">
               <div className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-rose-light text-primary">
                 <i className="ph ph-folders text-3xl" />
               </div>
@@ -414,166 +479,115 @@ const Categories = () => {
                   : "Create your first category to start organizing products."}
               </p>
 
-              {!search && !statusFilter && (
+              {!hasFilters && (
                 <button
                   type="button"
                   onClick={() => openModal()}
-                  className="mt-5 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-white"
+                  className="mt-5 inline-flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-white transition hover:bg-primary/90"
                 >
+                  <i className="ph ph-plus" />
                   Create category
                 </button>
               )}
             </div>
           ) : (
-            /* Category Rows */
             <div className="divide-y divide-rose-border">
               {categories.map((category, index) => (
                 <div
                   key={category._id}
-                  className="flex flex-wrap items-center gap-3 px-4 py-4 transition hover:bg-background/60 sm:px-5"
+                  className="group px-3 py-3 transition-colors hover:bg-background/50 sm:px-5 sm:py-3.5"
                 >
-                  {/* Order Controls */}
-                  <div className="flex flex-col">
-                    <button
-                      type="button"
-                      disabled={!canReorder || index === 0 || reordering}
-                      onClick={() => moveCategory(index, -1)}
-                      className="flex size-6 items-center justify-center text-text-muted hover:text-primary disabled:cursor-not-allowed disabled:opacity-30"
-                      aria-label="Move category up"
-                      title={
-                        canReorder
-                          ? "Move up"
-                          : "Clear filters to reorder categories"
-                      }
-                    >
-                      <i className="ph ph-caret-up" />
-                    </button>
+                  {/* Desktop Row */}
+                  <div className="hidden grid-cols-[minmax(0,1fr)_100px_110px_48px] items-center gap-3 md:grid border-rose-border text-xs font-medium text-text-muted">
+                    <div className="flex min-w-0 items-center gap-3">
+                      {renderOrderControls(index)}
 
-                    <button
-                      type="button"
-                      disabled={
-                        !canReorder ||
-                        index === categories.length - 1 ||
-                        reordering
-                      }
-                      onClick={() => moveCategory(index, 1)}
-                      className="flex size-6 items-center justify-center text-text-muted hover:text-primary disabled:cursor-not-allowed disabled:opacity-30"
-                      aria-label="Move category down"
-                    >
-                      <i className="ph ph-caret-down" />
-                    </button>
+                      <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-rose-light text-primary transition-colors group-hover:bg-primary/10">
+                        <i className="ph ph-folder text-xl" />
+                      </div>
+
+                      <div className="min-w-0">
+                        <h3 className="truncate text-sm font-semibold">
+                          {category.name}
+                        </h3>
+
+                        <p className="mt-0.5 truncate text-xs text-text-muted">
+                          {category.description || "No description"}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 text-sm text-text-muted">
+                      <i className="ph ph-package text-base" />
+                      <span className="font-medium tabular-nums text-text-primary">
+                        {category.itemCount ?? 0}
+                      </span>
+                      <span className="text-xs">items</span>
+                    </div>
+
+                    <div>{renderStatus(category.isActive)}</div>
+
+                    <div className="flex justify-end">
+                      {renderActions(category)}
+                    </div>
                   </div>
 
-                  {/* Category Icon */}
-                  <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-rose-light text-primary">
-                    <i className="ph ph-folder text-xl" />
-                  </div>
+                  {/* Mobile / Tablet Row */}
+                  <div className="flex items-center gap-2.5 md:hidden">
+                    {renderOrderControls(index)}
 
-                  {/* Details */}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-rose-light text-primary">
+                      <i className="ph ph-folder text-xl" />
+                    </div>
+
+                    <div className="min-w-0 flex-1">
                       <h3 className="truncate text-sm font-semibold">
                         {category.name}
                       </h3>
 
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          category.isActive
-                            ? "bg-green-50 text-green-700"
-                            : "bg-gray-100 text-gray-500"
-                        }`}
-                      >
-                        {category.isActive ? "Active" : "Hidden"}
-                      </span>
+                      <p className="mt-0.5 truncate text-xs text-text-muted">
+                        {category.description || "No description"}
+                      </p>
+
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                        {renderStatus(category.isActive)}
+
+                        <span className="flex items-center gap-1 text-[11px] text-text-muted">
+                          <i className="ph ph-package" />
+                          {category.itemCount ?? 0} items
+                        </span>
+                      </div>
                     </div>
 
-                    <p className="mt-1 truncate text-xs text-text-muted">
-                      {category.description || "No description"}
-                    </p>
-
-                    <div className="mt-1 flex items-center gap-1 text-xs text-text-muted">
-                      <i className="ph ph-package" />
-                      <span>
-                        {category.itemCount ?? 0}{" "}
-                        {(category.itemCount ?? 0) === 1 ? "item" : "items"}
-                      </span>
-                    </div>
+                    <div className="shrink-0">{renderActions(category)}</div>
                   </div>
-
-                  {/* Actions */}
-                  <ActionMenu
-                    iconOnly
-                    label="Actions"
-                    name={category.name}
-                    actions={[
-                      {
-                        key: "status",
-                        label: category.isActive
-                          ? "Hide category"
-                          : "Show category",
-                        icon: category.isActive
-                          ? "ph ph-eye-slash"
-                          : "ph ph-eye",
-                        onSelect: () => toggleStatus(category),
-                      },
-                      {
-                        key: "edit",
-                        label: "Edit category",
-                        icon: "ph ph-pencil-simple",
-                        onSelect: () => openModal(category),
-                      },
-                      {
-                        key: "delete",
-                        label: "Delete category",
-                        icon: "ph ph-trash",
-                        danger: true,
-                        onSelect: () => setDeleteCategory(category),
-                      },
-                    ]}
-                  />
                 </div>
               ))}
             </div>
           )}
+
+          {/* Error State / Retry */}
+          {error && (
+            <div className="flex flex-col items-center gap-2 px-4 py-5 text-center">
+              <p className="text-sm text-text-muted">{error}</p>
+
+              <button
+                type="button"
+                onClick={loadMore}
+                disabled={loading}
+                className="text-sm font-semibold text-primary hover:underline disabled:opacity-50"
+              >
+                Try again
+              </button>
+            </div>
+          )}
+
+          {/* Infinite Scroll Sentinel */}
+          {!error && <Sentinel />}
         </div>
       </section>
 
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-border bg-surface px-4 py-3">
-          <p className="text-xs text-text-muted">
-            Showing {(page - 1) * LIMIT + 1}-{Math.min(page * LIMIT, total)} of{" "}
-            {total} categories
-          </p>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={page === 1 || loading}
-              onClick={() => setPage((prev) => prev - 1)}
-              className="flex size-9 items-center justify-center rounded-lg border border-rose-border transition hover:bg-rose-light disabled:cursor-not-allowed disabled:opacity-40"
-              aria-label="Previous page"
-            >
-              <i className="ph ph-caret-left" />
-            </button>
-
-            <span className="min-w-16 text-center text-sm font-semibold">
-              {page} / {totalPages}
-            </span>
-
-            <button
-              type="button"
-              disabled={page >= totalPages || loading}
-              onClick={() => setPage((prev) => prev + 1)}
-              className="flex size-9 items-center justify-center rounded-lg border border-rose-border transition hover:bg-rose-light disabled:cursor-not-allowed disabled:opacity-40"
-              aria-label="Next page"
-            >
-              <i className="ph ph-caret-right" />
-            </button>
-          </div>
-        </div>
-      )}
-
+      {/* Modals */}
       <CategoryForm
         isOpen={isOpen}
         onClose={closeModal}

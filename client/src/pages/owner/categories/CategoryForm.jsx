@@ -144,22 +144,18 @@ const CategoryFormModal = ({ isOpen, onClose, category, saving, onSubmit }) => {
                   )}
                 </div>
 
-                <input
-                  {...register(`categories.${index}.name`, {
+                <CustomInputField
+                  control={control}
+                  name={`categories.${index}.name`}
+                  label="Category Name"
+                  rules={{
                     required: "Category name is required.",
                     validate: (value) =>
                       (value.trim().length >= 2 && value.trim().length <= 60) ||
                       "Name must be 2 to 60 characters.",
-                  })}
+                  }}
                   placeholder="e.g. Starters"
-                  className="w-full rounded-lg border border-rose-border bg-surface px-3 py-2.5 text-sm outline-none focus:border-focus"
                 />
-
-                {errors.categories?.[index]?.name && (
-                  <p className="mt-1 text-xs text-red-500">
-                    {errors.categories[index].name.message}
-                  </p>
-                )}
 
                 <textarea
                   {...register(`categories.${index}.description`, {

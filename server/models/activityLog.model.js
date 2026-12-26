@@ -1,4 +1,49 @@
 import mongoose from "mongoose";
+export const ACTIVITY_ACTIONS = Object.freeze({
+  // Authentication & Security
+  USER_LOGIN: "USER_LOGIN",
+  PASSWORD_RESET: "PASSWORD_RESET",
+
+  // Shop
+  SHOP_CREATED: "SHOP_CREATED",
+  SHOP_UPDATED: "SHOP_UPDATED",
+  SHOP_PUBLISHED: "SHOP_PUBLISHED",
+  SHOP_STATUS_CHANGED: "SHOP_STATUS_CHANGED",
+
+  // Items
+  ITEM_CREATED: "ITEM_CREATED",
+  ITEM_UPDATED: "ITEM_UPDATED",
+  ITEM_DELETED: "ITEM_DELETED",
+  ITEM_AVAILABILITY_CHANGED: "ITEM_AVAILABILITY_CHANGED",
+  ITEM_AVAILABLE: "ITEM_AVAILABLE",
+  ITEM_UNAVAILABLE: "ITEM_UNAVAILABLE",
+
+  // Categories
+  CATEGORY_CREATED: "CATEGORY_CREATED",
+  CATEGORY_UPDATED: "CATEGORY_UPDATED",
+  CATEGORY_DELETED: "CATEGORY_DELETED",
+  CATEGORY_REORDERED: "CATEGORY_REORDERED",
+  CATEGORY_ACTIVATED: "CATEGORY_ACTIVATED",
+  CATEGORY_DEACTIVATED: "CATEGORY_DEACTIVATED",
+
+  // Team Members
+  MEMBER_CREATED: "MEMBER_CREATED",
+  MEMBER_UPDATED: "MEMBER_UPDATED",
+  MEMBER_DEACTIVATED: "MEMBER_DEACTIVATED",
+  MEMBER_ACTIVATED: "MEMBER_ACTIVATED",
+  MEMBER_DELETED: "MEMBER_DELETED",
+
+  // QR
+  QR_CREATED: "QR_CREATED",
+});
+
+export const ACTIVITY_ENTITY_TYPES = Object.freeze({
+  ITEM: "ITEM",
+  CATEGORY: "CATEGORY",
+  USER: "USER",
+  SHOP: "SHOP",
+  QR: "QR",
+});
 
 const activityLogSchema = new mongoose.Schema(
   {
@@ -18,31 +63,13 @@ const activityLogSchema = new mongoose.Schema(
     action: {
       type: String,
       required: true,
-      enum: [
-        "ITEM_CREATED",
-        "ITEM_UPDATED",
-        "ITEM_DELETED",
-        "ITEM_AVAILABILITY_CHANGED",
-
-        "CATEGORY_CREATED",
-        "CATEGORY_UPDATED",
-        "CATEGORY_DELETED",
-
-        "MEMBER_CREATED",
-        "MEMBER_UPDATED",
-        "MEMBER_DEACTIVATED",
-        "MEMBER_ACTIVATED",
-        "MEMBER_DELETED",
-
-        "SHOP_UPDATED",
-        "SHOP_STATUS_CHANGED",
-        "QR_CREATED",
-      ],
+      enum: Object.values(ACTIVITY_ACTIONS),
     },
 
     entityType: {
       type: String,
-      enum: ["ITEM", "CATEGORY", "USER", "SHOP", "QR"],
+      required: true,
+      enum: Object.values(ACTIVITY_ENTITY_TYPES),
     },
 
     entityId: {
@@ -52,6 +79,7 @@ const activityLogSchema = new mongoose.Schema(
     description: {
       type: String,
       required: true,
+      trim: true,
     },
 
     metadata: {
@@ -69,7 +97,12 @@ const activityLogSchema = new mongoose.Schema(
 );
 
 activityLogSchema.index({ shopId: 1, createdAt: -1 });
-activityLogSchema.index({ shopId: 1, performedBy: 1, createdAt: -1 });
+
+activityLogSchema.index({
+  shopId: 1,
+  performedBy: 1,
+  createdAt: -1,
+});
 
 const ActivityLog = mongoose.model("ActivityLog", activityLogSchema);
 

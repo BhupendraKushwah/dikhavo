@@ -1,4 +1,4 @@
-import { lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, useCallback, useMemo, useRef, useState } from "react";
 
 import {
   LOW_STOCK_THRESHOLD,
@@ -18,6 +18,7 @@ import FoodIndicator from "./components/FoodIndicator";
 import Switch from "./components/SwitchRow";
 import ActionMenu from "@/components/common/ActionMenu";
 import SummaryCard from "@/components/common/SummayCard";
+import useInfiniteScroll from "@/hooks/useInfiniteScroll";
 
 const SafeImage = lazy(() => import("./components/SafeImage"));
 const ItemModal = lazy(() => import("./ItemModal"));
@@ -50,12 +51,11 @@ const getStockLabel = (item) => {
   return "Available";
 };
 
-const LIMIT = 20;
+const LIMIT = 10;
 
 const Items = () => {
   const { shop } = useAuth();
 
-  const [items, setItems] = useState([]);
   const [categories, setCategories] = useState([]);
   const [stats, setStats] = useState({
     total: 0,
@@ -64,10 +64,7 @@ const Items = () => {
     lowStock: 0,
   });
 
-  const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [initialLoading, setInitialLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeCategory, setActiveCategory] = useState("all");
 
@@ -85,11 +82,6 @@ const Items = () => {
   const debouncedSearch = useDebounce(searchQuery, 300);
 
   const isFoodShop = SHOP_TYPE_META[shop.shopType]?.isFood;
-
-  const editingItem = useMemo(
-    () => items.find((i) => i._id === editingItemId) ?? null,
-    [items, editingItemId],
-  );
 
   const openCreateModal = () => {
     setModalMode("create");
@@ -110,7 +102,7 @@ const Items = () => {
 
   const handleSaveItem = (payload, { keepOpen }) => {
     if (modalMode === "edit" && editingItemId) {
-      fetchItems();
+      reset();
       closeModal();
       return;
     }
@@ -118,7 +110,7 @@ const Items = () => {
     setItems((prev) => [payload, ...prev]);
 
     if (!keepOpen) {
-      fetchItems();
+      reset();
       closeModal();
     }
   };
@@ -187,63 +179,54 @@ const Items = () => {
     }
   };
   const fetchItems = useCallback(
-    async (signal) => {
-      try {
-        setLoading(true);
+    async ({ page, limit }) => {
+      const { data } = await axios.get("/shop/items/summary", {
+        params: {
+          page,
+          limit,
+          search: debouncedSearch.trim(),
+          category: activeCategory,
+        },
+      });
 
-        const { data } = await axios.get("/shop/items/summary", {
-          params: {
-            page,
-            limit: LIMIT,
-            search: debouncedSearch.trim(),
-            category: activeCategory,
-          },
-          signal,
-        });
-        if (!data.success) {
-          throw new Error(data.message);
-        }
-
-        const summary = data.data;
-        setCategories(summary.categories || []);
-        setItems(summary.items || []);
-        setStats({
-          total: summary.stats?.total || 0,
-          live: summary.stats?.live || 0,
-          hidden: summary.stats?.hidden || 0,
-          lowStock: summary.stats?.lowStock || 0,
-          completion: summary.stats?.completion || 0,
-        });
-        setTotal(summary.total || 0);
-      } catch (error) {
-        if (error.code !== "ERR_CANCELED") {
-          toasty.error(
-            error.response?.data?.message || "Unable to fetch items.",
-          );
-        }
-      } finally {
-        if (!signal?.aborted) {
-          setLoading(false);
-          setInitialLoading(false);
-        }
+      if (!data.success) {
+        throw new Error(data.message || "Unable to fetch items.");
       }
+
+      const summary = data.data;
+
+      setCategories(summary.categories || []);
+
+      setStats({
+        total: summary.stats?.total || 0,
+        live: summary.stats?.live || 0,
+        hidden: summary.stats?.hidden || 0,
+        lowStock: summary.stats?.lowStock || 0,
+        completion: summary.stats?.completion || 0,
+      });
+
+      setTotal(summary.total || 0);
+
+      return {
+        items: summary.items || [],
+        hasMore: summary.items?.length === limit,
+      };
     },
-    [activeCategory, debouncedSearch, page],
+    [debouncedSearch, activeCategory],
   );
 
-  useEffect(() => {
-    setPage(1);
-  }, [debouncedSearch, activeCategory]);
+  const { items, loading, containerRef, setItems, reset, Sentinel } =
+    useInfiniteScroll({
+      fetchFn: fetchItems,
+      limit: LIMIT,
+    });
 
-  useEffect(() => {
-    const controller = new AbortController();
+  const editingItem = useMemo(
+    () => items.find((i) => i._id === editingItemId) ?? null,
+    [items, editingItemId],
+  );
 
-    fetchItems(controller.signal);
-
-    return () => controller.abort();
-  }, [page, debouncedSearch, activeCategory]);
-
-  if (initialLoading) {
+  if (loading && !items.length) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <Loader size={40} label="Loading Items..." />
@@ -252,8 +235,8 @@ const Items = () => {
   }
 
   return (
-    <div>
-      <div className="flex h-full min-h-0 flex-col gap-6 overflow-hidden text-text-primary">
+    <div className="h-full min-h-0 overflow-hidden">
+      <div className="flex h-full min-h-0 flex-col gap-6 text-text-primary">
         {/* Heading + Search + Primary Action */}
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -298,7 +281,7 @@ const Items = () => {
         {/* Summary Strip */}
         <section
           aria-label="Catalog summary"
-          className="grid grid-cols-2 gap-3 sm:grid-cols-4"
+          className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3"
         >
           {[
             {
@@ -326,13 +309,7 @@ const Items = () => {
               iconClass: "bg-background text-text-muted",
             },
           ].map((metric) => (
-            <SummaryCard
-              key={metric.label}
-              icon={metric.icon}
-              iconClass={metric.iconClass}
-              label={metric.label}
-              value={metric.value}
-            />
+            <SummaryCard key={metric.label} {...metric} />
           ))}
         </section>
 
@@ -364,273 +341,83 @@ const Items = () => {
         </div>
 
         {/* Items List */}
-        <div className="overflow-hidden rounded-2xl border border-rose-border bg-surface">
-          {/* Mobile tap list */}
-          <ul
-            aria-label="Items list"
-            className="divide-y divide-rose-border md:hidden"
-          >
-            {items.map((item) => {
-              const id = item._id;
-              const stockLabel = getStockLabel(item);
-              const isLowStock =
-                item.isAvailable &&
-                item.stock?.track &&
-                Number(item.stock.quantity || 0) <= LOW_STOCK_THRESHOLD;
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-rose-border bg-surface">
+          <div className="min-h-0 flex-1 overflow-y-auto" ref={containerRef}>
+            {/* Mobile tap list */}
+            <ul
+              aria-label="Items list"
+              className="divide-y divide-rose-border md:hidden"
+            >
+              {items.map((item) => {
+                const id = item._id;
+                const stockLabel = getStockLabel(item);
+                const isLowStock =
+                  item.isAvailable &&
+                  item.stock?.track &&
+                  Number(item.stock.quantity || 0) <= LOW_STOCK_THRESHOLD;
 
-              return (
-                <li
-                  key={id}
-                  tabIndex={0}
-                  className="flex min-h-18 cursor-pointer items-center gap-2 px-3 py-3 transition-colors active:bg-rose-light/60 focus-visible:bg-rose-light/60 focus-visible:outline-none"
-                >
-                  <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-rose-border bg-rose-light">
-                    <SafeImage
-                      src={item.images?.[0]?.url}
-                      alt={item.name}
-                      fallback={
-                        <i
-                          className="ph ph-image text-xl leading-none text-text-muted"
-                          aria-hidden="true"
-                        />
-                      }
-                    />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div
-                      className="flex items-center gap-1.5"
-                      onClick={() => setViewItem(item)}
-                    >
-                      {isFoodShop && <FoodIndicator type={item.foodType} />}
-                      <p className="truncate text-sm font-semibold text-text-primary cursor-pointer">
-                        {item.name}
-                      </p>
-                      {item.isFeatured && (
-                        <i
-                          className="ph-fill ph-star shrink-0 text-xs leading-none text-accent"
-                          aria-label="Featured item"
-                        />
-                      )}
-                    </div>
-                    <p className="mt-0.5 truncate text-xs text-text-muted tabular-nums">
-                      <span>{item.categoryName}</span>
-                      <span aria-hidden="true"> · </span>
-                      <span
-                        className={
-                          isLowStock ? "font-semibold text-unavailable" : ""
+                return (
+                  <li
+                    key={id}
+                    tabIndex={0}
+                    className="flex min-h-18 cursor-pointer items-center gap-2 px-3 py-3 transition-colors active:bg-rose-light/60 focus-visible:bg-rose-light/60 focus-visible:outline-none"
+                  >
+                    <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-rose-border bg-rose-light">
+                      <SafeImage
+                        src={item.images?.[0]?.url}
+                        alt={item.name}
+                        fallback={
+                          <i
+                            className="ph ph-image text-xl leading-none text-text-muted"
+                            aria-hidden="true"
+                          />
                         }
-                      >
-                        {stockLabel}
-                      </span>
-                    </p>
-                    <p
-                      className={`mt-0.5 text-sm font-semibold tabular-nums ${
-                        item.priceType === "on_request"
-                          ? "text-link"
-                          : "text-text-primary"
-                      }`}
-                    >
-                      {getItemPriceDisplay(item)}
-                    </p>
-                  </div>
-
-                  <div onClick={(e) => e.stopPropagation()}>
-                    <div onClick={(e) => e.stopPropagation()}>
-                      <ActionMenu
-                        iconOnly
-                        label="Item actions"
-                        name={item.name}
-                        actions={[
-                          {
-                            key: "edit",
-                            label: "Edit item",
-                            icon: "ph ph-pencil-simple",
-                            onSelect: () => openEditModal(id),
-                          },
-                          {
-                            key: "status",
-                            label: item.isAvailable ? "Hide item" : "Show item",
-                            icon: item.isAvailable
-                              ? "ph ph-eye-slash"
-                              : "ph ph-eye",
-                            onSelect: () => toggleAvailability(item),
-                          },
-                          {
-                            key: "delete",
-                            label: "Delete item",
-                            icon: "ph ph-trash",
-                            danger: true,
-                            onSelect: () =>
-                              setDeleteModal({
-                                deleteItem: item,
-                                isOpen: true,
-                                loading: false,
-                              }),
-                          },
-                        ]}
                       />
                     </div>
-                  </div>
-                </li>
-              );
-            })}
 
-            {!items.length && (
-              <li className="px-4 py-12 text-center">
-                <i
-                  className="ph ph-package text-3xl leading-none text-text-muted"
-                  aria-hidden="true"
-                />
-                <p className="mt-2.5 text-sm font-semibold text-text-primary">
-                  No items match
-                </p>
-                <p className="mt-1 text-xs text-text-muted">
-                  Try clearing filters or add a new item.
-                </p>
-                <button
-                  type="button"
-                  onClick={openCreateModal}
-                  className="mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-text-white transition hover:brightness-110"
-                >
-                  <i
-                    className="ph ph-plus text-sm leading-none"
-                    aria-hidden="true"
-                  />
-                  <span>Add item</span>
-                </button>
-              </li>
-            )}
-          </ul>
-
-          {/* Desktop / Tablet data table */}
-          <div className="hidden overflow-x-auto md:block min-h-150">
-            <table className="w-full min-w-175 border-collapse text-left">
-              <thead>
-                <tr className="border-b border-rose-border text-xs font-medium text-text-muted">
-                  <th className="px-3 py-3 font-medium">Item</th>
-                  <th className="w-36 px-3 py-3 font-medium">Category</th>
-                  <th className="w-36 px-3 py-3 font-medium">Status</th>
-                  <th className="w-32 px-3 py-3 text-right font-medium">
-                    Price
-                  </th>
-                  <th className="w-20 px-4 py-3 text-right font-medium">
-                    Live
-                  </th>
-                  <th className="w-20 px-4 py-3 text-right font-medium">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {items.map((item) => {
-                  const id = item._id;
-                  const stockLabel = getStockLabel(item);
-                  const isLowStock =
-                    item.isAvailable &&
-                    item.stock?.track &&
-                    Number(item.stock.quantity || 0) <= LOW_STOCK_THRESHOLD;
-
-                  return (
-                    <tr
-                      key={id}
-                      tabIndex={0}
-                      className="group border-b border-rose-border"
-                    >
-                      <td
-                        className="px-3 py-2.5"
+                    <div className="min-w-0 flex-1">
+                      <div
+                        className="flex items-center gap-1.5"
                         onClick={() => setViewItem(item)}
                       >
-                        <div className="flex min-w-0 items-center gap-3">
-                          <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-rose-border bg-rose-light">
-                            <SafeImage
-                              src={item.images?.[0]?.url}
-                              alt={item.name}
-                              fallback={
-                                <i
-                                  className="ph ph-image text-lg leading-none text-text-muted"
-                                  aria-hidden="true"
-                                />
-                              }
-                            />
-                          </div>
-
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              {isFoodShop && (
-                                <FoodIndicator type={item.foodType} />
-                              )}
-                              <p className="truncate text-sm font-semibold text-text-primary transition-colors group-hover:text-link cursor-pointer">
-                                {item.name}
-                              </p>
-                              {item.isFeatured && (
-                                <i
-                                  className="ph-fill ph-star shrink-0 text-xs leading-none text-accent"
-                                  aria-label="Featured item"
-                                />
-                              )}
-                            </div>
-
-                            <p className="mt-0.5 line-clamp-2 text-xs text-text-muted">
-                              {item.variants?.length
-                                ? `${item.variants.length} variant${item.variants.length === 1 ? "" : "s"}`
-                                : item.description || "No description"}
-                              {item.tags?.length
-                                ? ` · ${item.tags.slice(0, 2).join(", ")}`
-                                : ""}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="px-3 py-2.5 text-xs text-text-muted">
-                        {item.categoryName}
-                      </td>
-
-                      <td className="px-3 py-2.5">
+                        {isFoodShop && <FoodIndicator type={item.foodType} />}
+                        <p className="truncate text-sm font-semibold text-text-primary cursor-pointer">
+                          {item.name}
+                        </p>
+                        {item.isFeatured && (
+                          <i
+                            className="ph-fill ph-star shrink-0 text-xs leading-none text-accent"
+                            aria-label="Featured item"
+                          />
+                        )}
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-text-muted tabular-nums">
+                        <span>{item.categoryName}</span>
+                        <span aria-hidden="true"> · </span>
                         <span
-                          className={`text-xs tabular-nums ${
-                            !item.isAvailable
-                              ? "text-text-muted"
-                              : isLowStock
-                                ? "font-semibold text-unavailable"
-                                : "text-text-muted"
-                          }`}
+                          className={
+                            isLowStock ? "font-semibold text-unavailable" : ""
+                          }
                         >
                           {stockLabel}
                         </span>
-                      </td>
-
-                      <td className="px-3 py-2.5 text-right">
-                        <span
-                          className={`text-sm font-semibold tabular-nums ${
-                            item.priceType === "on_request"
-                              ? "text-link"
-                              : "text-text-primary"
-                          }`}
-                        >
-                          {getItemPriceDisplay(item)}
-                        </span>
-                      </td>
-
-                      <td
-                        className="px-4 py-2.5 text-right"
-                        onClick={(e) => e.stopPropagation()}
+                      </p>
+                      <p
+                        className={`mt-0.5 text-sm font-semibold tabular-nums ${
+                          item.priceType === "on_request"
+                            ? "text-link"
+                            : "text-text-primary"
+                        }`}
                       >
-                        <div className="flex justify-end">
-                          <Switch
-                            checked={item.isAvailable}
-                            ariaLabel={`${item.isAvailable ? "Hide" : "Show"} ${item.name}`}
-                            onChange={() => toggleAvailability(item)}
-                            compact
-                          />
-                        </div>
-                      </td>
-                      <td>
+                        {getItemPriceDisplay(item)}
+                      </p>
+                    </div>
+
+                    <div onClick={(e) => e.stopPropagation()}>
+                      <div onClick={(e) => e.stopPropagation()}>
                         <ActionMenu
                           iconOnly
-                          label="Actions"
+                          label="Item actions"
                           name={item.name}
                           actions={[
                             {
@@ -638,6 +425,16 @@ const Items = () => {
                               label: "Edit item",
                               icon: "ph ph-pencil-simple",
                               onSelect: () => openEditModal(id),
+                            },
+                            {
+                              key: "status",
+                              label: item.isAvailable
+                                ? "Hide item"
+                                : "Show item",
+                              icon: item.isAvailable
+                                ? "ph ph-eye-slash"
+                                : "ph ph-eye",
+                              onSelect: () => toggleAvailability(item),
                             },
                             {
                               key: "delete",
@@ -653,77 +450,233 @@ const Items = () => {
                             },
                           ]}
                         />
-                      </td>
-                    </tr>
-                  );
-                })}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
 
-                {!items.length && (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-14 text-center">
-                      <i
-                        className="ph ph-package text-3xl leading-none text-text-muted"
-                        aria-hidden="true"
-                      />
-                      <p className="mt-2.5 text-sm font-semibold text-text-primary">
-                        No items match
-                      </p>
-                      <p className="mt-1 text-xs text-text-muted">
-                        Try clearing filters or add a new item.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={openCreateModal}
-                        className="mt-4 inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-text-white transition hover:brightness-110"
+              {!items.length && (
+                <li className="px-4 py-12 text-center">
+                  <i
+                    className="ph ph-package text-3xl leading-none text-text-muted"
+                    aria-hidden="true"
+                  />
+                  <p className="mt-2.5 text-sm font-semibold text-text-primary">
+                    No items match
+                  </p>
+                  <p className="mt-1 text-xs text-text-muted">
+                    Try clearing filters or add a new item.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={openCreateModal}
+                    className="mt-4 inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-text-white transition hover:brightness-110"
+                  >
+                    <i
+                      className="ph ph-plus text-sm leading-none"
+                      aria-hidden="true"
+                    />
+                    <span>Add item</span>
+                  </button>
+                </li>
+              )}
+            </ul>
+
+            {/* Desktop / Tablet data table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full min-w-175 border-collapse text-left">
+                <thead>
+                  <tr className="border-b border-rose-border text-xs font-medium text-text-muted">
+                    <th className="px-3 py-3 font-medium">Item</th>
+                    <th className="w-36 px-3 py-3 font-medium">Category</th>
+                    <th className="w-36 px-3 py-3 font-medium">Status</th>
+                    <th className="w-32 px-3 py-3 text-right font-medium">
+                      Price
+                    </th>
+                    <th className="w-20 px-4 py-3 text-right font-medium">
+                      Live
+                    </th>
+                    <th className="w-20 px-4 py-3 text-right font-medium">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {items.map((item) => {
+                    const id = item._id;
+                    const stockLabel = getStockLabel(item);
+                    const isLowStock =
+                      item.isAvailable &&
+                      item.stock?.track &&
+                      Number(item.stock.quantity || 0) <= LOW_STOCK_THRESHOLD;
+
+                    return (
+                      <tr
+                        key={id}
+                        tabIndex={0}
+                        className="group border-b border-rose-border"
                       >
+                        <td
+                          className="px-3 py-2.5"
+                          onClick={() => setViewItem(item)}
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-rose-border bg-rose-light">
+                              <SafeImage
+                                src={item.images?.[0]?.url}
+                                alt={item.name}
+                                fallback={
+                                  <i
+                                    className="ph ph-image text-lg leading-none text-text-muted"
+                                    aria-hidden="true"
+                                  />
+                                }
+                              />
+                            </div>
+
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                {isFoodShop && (
+                                  <FoodIndicator type={item.foodType} />
+                                )}
+                                <p className="truncate text-sm font-semibold text-text-primary transition-colors group-hover:text-link cursor-pointer">
+                                  {item.name}
+                                </p>
+                                {item.isFeatured && (
+                                  <i
+                                    className="ph-fill ph-star shrink-0 text-xs leading-none text-accent"
+                                    aria-label="Featured item"
+                                  />
+                                )}
+                              </div>
+
+                              <p className="mt-0.5 line-clamp-2 text-xs text-text-muted">
+                                {item.variants?.length
+                                  ? `${item.variants.length} variant${item.variants.length === 1 ? "" : "s"}`
+                                  : item.description || "No description"}
+                                {item.tags?.length
+                                  ? ` · ${item.tags.slice(0, 2).join(", ")}`
+                                  : ""}
+                              </p>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="px-3 py-2.5 text-xs text-text-muted">
+                          {item.categoryName}
+                        </td>
+
+                        <td className="px-3 py-2.5">
+                          <span
+                            className={`text-xs tabular-nums ${
+                              !item.isAvailable
+                                ? "text-text-muted"
+                                : isLowStock
+                                  ? "font-semibold text-unavailable"
+                                  : "text-text-muted"
+                            }`}
+                          >
+                            {stockLabel}
+                          </span>
+                        </td>
+
+                        <td className="px-3 py-2.5 text-right">
+                          <span
+                            className={`text-sm font-semibold tabular-nums ${
+                              item.priceType === "on_request"
+                                ? "text-link"
+                                : "text-text-primary"
+                            }`}
+                          >
+                            {getItemPriceDisplay(item)}
+                          </span>
+                        </td>
+
+                        <td
+                          className="px-4 py-2.5 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex justify-end">
+                            <Switch
+                              checked={item.isAvailable}
+                              ariaLabel={`${item.isAvailable ? "Hide" : "Show"} ${item.name}`}
+                              onChange={() => toggleAvailability(item)}
+                              compact
+                            />
+                          </div>
+                        </td>
+                        <td>
+                          <ActionMenu
+                            iconOnly
+                            label="Actions"
+                            name={item.name}
+                            actions={[
+                              {
+                                key: "edit",
+                                label: "Edit item",
+                                icon: "ph ph-pencil-simple",
+                                onSelect: () => openEditModal(id),
+                              },
+                              {
+                                key: "delete",
+                                label: "Delete item",
+                                icon: "ph ph-trash",
+                                danger: true,
+                                onSelect: () =>
+                                  setDeleteModal({
+                                    deleteItem: item,
+                                    isOpen: true,
+                                    loading: false,
+                                  }),
+                              },
+                            ]}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+
+                  {!items.length && (
+                    <tr>
+                      <td colSpan={6} className="px-4 py-14 text-center">
                         <i
-                          className="ph ph-plus text-sm leading-none"
+                          className="ph ph-package text-3xl leading-none text-text-muted"
                           aria-hidden="true"
                         />
-                        <span>Add item</span>
-                      </button>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                        <p className="mt-2.5 text-sm font-semibold text-text-primary">
+                          No items match
+                        </p>
+                        <p className="mt-1 text-xs text-text-muted">
+                          Try clearing filters or add a new item.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={openCreateModal}
+                          className="mt-4 inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-semibold text-text-white transition hover:brightness-110"
+                        >
+                          <i
+                            className="ph ph-plus text-sm leading-none"
+                            aria-hidden="true"
+                          />
+                          <span>Add item</span>
+                        </button>
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <Sentinel />
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-rose-border bg-rose-light/35 px-4 py-2.5 text-xs text-text-muted">
-            <span className="hidden sm:inline">
-              Click any row to edit · Press Ctrl/Cmd + Enter inside modal to
-              save
-            </span>
+            <span className="hidden sm:inline">Tap any item to view</span>
             <span className="sm:hidden">Tap any item to view</span>
             <span className="font-medium tabular-nums">
               {items.length} of {total}
             </span>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between border-t border-rose-border px-4 py-3">
-          <span className="text-xs text-text-muted tabular-nums">
-            Page {page} of {Math.max(1, Math.ceil(total / LIMIT))}
-          </span>
-
-          <div className="flex gap-2">
-            <button
-              type="button"
-              disabled={page === 1 || loading}
-              onClick={() => setPage((prev) => prev - 1)}
-              className="rounded-lg border border-field px-3 py-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              Previous
-            </button>
-
-            <button
-              type="button"
-              disabled={page >= Math.ceil(total / LIMIT) || loading}
-              onClick={() => setPage((prev) => prev + 1)}
-              className="rounded-lg border border-field px-3 py-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              Next
-            </button>
           </div>
         </div>
 

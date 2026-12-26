@@ -165,7 +165,8 @@ const addMember = async (req, res) => {
       });
     }
 
-    const isEmailExists = await userDAO.emailExists(email.trim().toLowerCase());
+    const normalizedEmail = email.trim().toLowerCase();
+    const isEmailExists = await userDAO.emailExists(normalizedEmail);
 
     if (isEmailExists) {
       return res.status(HttpStatus.CONFLICT).json({
@@ -198,7 +199,7 @@ const addMember = async (req, res) => {
       firstName: firstName,
       lastName: lastName,
       fullName: `${firstName} ${lastName}`,
-      email,
+      email: normalizedEmail,
       password: hashedPassword,
       contact: normalizedMobile,
       role: role,
@@ -241,7 +242,7 @@ const addMember = async (req, res) => {
     });
   } catch (error) {
     handleError(res, filepath, "addMember", error, {
-      body: req.body,
+      body: { ...req.body, password: undefined },
     });
   } finally {
     await session?.endSession();
@@ -314,7 +315,7 @@ const updateMember = async (req, res) => {
       });
     }
 
-    if (req.user.role === "MANAGER" && role !== "STAFF") {
+    if (req.user.role === "MANAGER" && memberData.role !== "STAFF") {
       return res.status(HttpStatus.FORBIDDEN).json({
         success: false,
         message: Toasty.TEAM.UNAUTHORIZED_ACTION,
@@ -443,6 +444,13 @@ const updateMemberStatus = async (req, res) => {
       });
     }
 
+    if (String(id) === String(req.user._id)) {
+      return res.status(HttpStatus.FORBIDDEN).json({
+        success: false,
+        message: Toasty.TEAM.UNAUTHORIZED_ACTION,
+      });
+    }
+
     const memberFilter = {
       _id: id,
       shopId: req.shop._id,
@@ -535,6 +543,13 @@ const deleteMember = async (req, res) => {
       return res.status(HttpStatus.BAD_REQUEST).json({
         success: false,
         message: Toasty.COMMON.INVALID_ID,
+      });
+    }
+
+    if (String(id) === String(req.user._id)) {
+      return res.status(HttpStatus.FORBIDDEN).json({
+        success: false,
+        message: Toasty.TEAM.UNAUTHORIZED_ACTION,
       });
     }
 

@@ -3,9 +3,7 @@ import { Controller } from "react-hook-form";
 import { SCHEMA_LIMITS } from "@/utils/item.utils";
 
 import SwitchRow from "../components/SwitchRow";
-
-const inputBase =
-  "w-full rounded-xl border border-field bg-surface px-3 py-2.5 text-base text-text-primary placeholder:text-text-muted/70 transition-colors focus:border-focus focus:outline-none disabled:opacity-60 sm:py-2 sm:text-sm";
+import CustomInputField from "@/components/common/custom-fields/CustomInputField";
 
 const createEmptyVariant = (label = "") => ({
   label,
@@ -17,7 +15,6 @@ const createEmptyVariant = (label = "") => ({
 
 const VariantsTab = ({
   control,
-  register,
   errors,
   meta,
   variants,
@@ -130,64 +127,37 @@ const VariantsTab = ({
                 >
                   <div className="grid grid-cols-2 items-start gap-2 sm:grid-cols-[1.4fr_90px_90px_auto]">
                     {/* Variant label */}
-                    <div className="col-span-2 sm:col-span-1">
-                      <input
-                        {...register(`variants.${index}.label`, {
+                    <div className="col-span-3 sm:col-span-2">
+                      <CustomInputField
+                        control={control}
+                        label="Label"
+                        name={`variants.${index}.label`}
+                        placeholder="Label (Half, Full, S, M...)"
+                        rules={{
                           maxLength: {
                             value: SCHEMA_LIMITS.VARIANT_LABEL_MAX,
                             message: "Variant label is too long.",
                           },
-                        })}
-                        placeholder="Label (Half, Full, S, M...)"
-                        aria-label={`Variant ${index + 1} label`}
-                        className={`${inputBase} py-2 text-base sm:py-1.5 sm:text-xs`}
+                        }}
                       />
-
-                      {rowErrors?.label?.message && (
-                        <span className="mt-0.5 block text-[11px] text-unavailable">
-                          {rowErrors.label.message}
-                        </span>
-                      )}
                     </div>
 
                     {/* Price */}
-                    <div>
-                      <input
-                        {...register(`variants.${index}.price`)}
-                        type="number"
-                        min="0"
-                        max={SCHEMA_LIMITS.PRICE_MAX}
-                        step="any"
+                    <div className="flex gap-3 col-span-2">
+                      <CustomInputField
+                        control={control}
+                        label="Price"
+                        name={`variants.${index}.price`}
                         placeholder="Price ₹"
-                        aria-label={`Variant ${index + 1} price`}
-                        className={`${inputBase} py-2 text-base tabular-nums sm:py-1.5 sm:text-xs`}
+                        inputType="number"
                       />
-
-                      {rowErrors?.price?.message && (
-                        <span className="mt-0.5 block text-[11px] text-unavailable">
-                          {rowErrors.price.message}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* MRP */}
-                    <div>
-                      <input
-                        {...register(`variants.${index}.mrp`)}
-                        type="number"
-                        min="0"
-                        max={SCHEMA_LIMITS.PRICE_MAX}
-                        step="any"
+                      <CustomInputField
+                        control={control}
+                        label="MRP"
+                        name={`variants.${index}.mrp`}
                         placeholder="MRP (opt.)"
-                        aria-label={`Variant ${index + 1} MRP`}
-                        className={`${inputBase} py-2 text-base tabular-nums sm:py-1.5 sm:text-xs`}
+                        inputType="number"
                       />
-
-                      {rowErrors?.mrp?.message && (
-                        <span className="mt-0.5 block text-[11px] text-unavailable">
-                          {rowErrors.mrp.message}
-                        </span>
-                      )}
                     </div>
 
                     {/* Desktop actions */}
@@ -270,13 +240,16 @@ const VariantsTab = ({
                     </div>
 
                     {skuOpen && (
-                      <input
-                        {...register(`variants.${index}.sku`)}
-                        type="text"
-                        maxLength={SCHEMA_LIMITS.SKU_MAX}
+                      <CustomInputField
+                        control={control}
+                        name={`variants.${index}.sku`}
                         placeholder="SKU code (optional)"
-                        aria-label={`Variant ${index + 1} SKU`}
-                        className="w-40 rounded-lg border border-field bg-surface px-2.5 py-1.5 font-mono text-xs text-text-primary placeholder:text-text-muted/70 focus:border-focus focus:outline-none"
+                        rules={{
+                          maxLength: {
+                            value: SCHEMA_LIMITS.SKU_MAX,
+                            message: "SKU code is too long.",
+                          },
+                        }}
                       />
                     )}
                   </div>
@@ -349,47 +322,35 @@ const VariantsTab = ({
                 >
                   {/* Attribute label */}
                   <div>
-                    <input
-                      {...register(`attributes.${index}.label`, {
+                    <CustomInputField
+                      control={control}
+                      name={`attributes.${index}.label`}
+                      label="Label"
+                      placeholder="Label (e.g. Brand, Fabric)"
+                      rules={{
                         maxLength: {
                           value: SCHEMA_LIMITS.ATTR_LABEL_MAX,
                           message: "Label is too long.",
                         },
-                      })}
-                      type="text"
-                      placeholder="Label (e.g. Brand, Fabric)"
-                      aria-label={`Detail ${index + 1} label`}
-                      className={`${inputBase} py-2 text-base sm:py-1.5 sm:text-xs`}
+                      }}
                     />
-
-                    {rowErrors?.label?.message && (
-                      <span className="mt-0.5 block text-[11px] text-unavailable">
-                        {rowErrors.label.message}
-                      </span>
-                    )}
                   </div>
 
                   {/* Attribute value and remove */}
                   <div className="flex items-center gap-2 sm:contents">
                     <div className="min-w-0 flex-1">
-                      <input
-                        {...register(`attributes.${index}.value`, {
+                      <CustomInputField
+                        control={control}
+                        name={`attributes.${index}.value`}
+                        placeholder="Value"
+                        label="Value"
+                        rules={{
                           maxLength: {
                             value: SCHEMA_LIMITS.ATTR_VALUE_MAX,
                             message: "Value is too long.",
                           },
-                        })}
-                        type="text"
-                        placeholder="Value"
-                        aria-label={`Detail ${index + 1} value`}
-                        className={`${inputBase} py-2 text-base sm:py-1.5 sm:text-xs`}
+                        }}
                       />
-
-                      {rowErrors?.value?.message && (
-                        <span className="mt-0.5 block text-[11px] text-unavailable">
-                          {rowErrors.value.message}
-                        </span>
-                      )}
                     </div>
 
                     <button

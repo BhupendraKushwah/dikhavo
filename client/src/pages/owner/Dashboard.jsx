@@ -1,12 +1,7 @@
 import React from "react";
-import Items from "../shop/items/Items";
 
 const Dashboard = () => {
-  return (
-    <div>
-      <Items />
-    </div>
-  );
+  return <div>Dashboard</div>;
 };
 
 export default Dashboard;

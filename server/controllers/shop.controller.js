@@ -2,17 +2,12 @@ const filepath = "server/controllers/shop.controller.js";
 import mongoose, { Types } from "mongoose";
 import Toasty from "../constants/toasty.constant.js";
 import HttpStatus from "../constants/http-status.constant.js";
-import {
-  activityLogDAO,
-  categoryDAO,
-  itemDAO,
-  shopDAO,
-  userDAO,
-} from "../dao/index.js";
+import { categoryDAO, itemDAO, shopDAO, userDAO } from "../dao/index.js";
 import { hashPassword } from "../utils/password.utils.js";
 import handleError from "../utils/error.utils.js";
 import { verifyEmailVerificationToken } from "../utils/token.utils.js";
 import { deleteImage, uploadImage } from "../utils/cloudinary.utils.js";
+import { logActivity } from "./common.controller.js";
 
 const LOW_STOCK_THRESHOLD = 5;
 const { ObjectId } = Types;
@@ -174,6 +169,22 @@ const createShop = async (req, res) => {
         },
         { session },
       );
+      await logActivity({
+        req,
+        session,
+        shopId: shop._id,
+        userId: user._id,
+        action: "SHOP_CREATED",
+        entityType: "SHOP",
+        entityId: shop._id,
+        description: `Created shop: ${shop.shopName}`,
+        metadata: {
+          shopName: shop.shopName,
+          shopType: shop.shopType,
+          ownerName: user.fullName,
+          email: user.email,
+        },
+      });
     });
 
     const userResponse = user.toObject();
@@ -253,6 +264,21 @@ const createShopItems = async (req, res) => {
         },
         { session },
       );
+      await logActivity({
+        req,
+        session,
+        shopId: shop._id,
+        userId: user._id,
+        action: "ITEM_CREATED",
+        entityType: "ITEM",
+        entityId: item._id,
+        description: `Created item: ${item.name}`,
+        metadata: {
+          name: item.name,
+          categoryId: item.categoryId,
+          price: item.price,
+        },
+      });
     });
 
     return res.status(HttpStatus.CREATED).json({
@@ -394,24 +420,21 @@ const editItem = async (req, res) => {
         { session },
       );
 
-      const activityLog = {
+      await logActivity({
+        req,
+        session,
         shopId: shop._id,
-        performedBy: user._id,
+        userId: user._id,
         action: "ITEM_UPDATED",
         entityType: "ITEM",
-        entityId: id,
+        entityId: item._id,
         description: `Updated item details: ${data.name ?? item.name}`,
         metadata: {
           name: data.name ?? item.name,
           previousName: item.name,
-          shopId: shop._id,
-          userId: user._id,
+          changes: data,
         },
-        ipAddress: clientIp,
-        userAgent: req.get("user-agent"),
-      };
-
-      await activityLogDAO.create(activityLog, { session });
+      });
     });
 
     await Promise.allSettled(removedImage.map(deleteImage));
@@ -553,6 +576,23 @@ const createCategory = async (req, res) => {
         session,
         return: true,
       });
+      await logActivity({
+        req,
+        session,
+        shopId: req.shop._id,
+        userId: req.user._id,
+        action: "CATEGORY_CREATED",
+        entityType: "CATEGORY",
+        entityId: createdCategories[0]?._id,
+        description: `Created ${createdCategories.length} categories`,
+        metadata: {
+          count: createdCategories.length,
+          categories: createdCategories.map(({ _id, name }) => ({
+            categoryId: _id,
+            name,
+          })),
+        },
+      });
     });
 
     res.status(HttpStatus.CREATED).send({
@@ -667,6 +707,22 @@ const updateCategory = async (req, res) => {
       updatedCategory = await categoryDAO.updateById(category._id, updateData, {
         session,
         return: true,
+      });
+
+      await logActivity({
+        req,
+        session,
+        shopId: req.shop._id,
+        userId: req.user._id,
+        action: "CATEGORY_UPDATED",
+        entityType: "CATEGORY",
+        entityId: category._id,
+        description: `Updated category: ${updatedCategory.name}`,
+        metadata: {
+          previousName: category.name,
+          name: updatedCategory.name,
+          changes: updateData,
+        },
       });
     });
 
@@ -866,6 +922,19 @@ const updateCategoryOrder = async (req, res) => {
       }));
 
       await categoryDAO.bulkWrite(bulkOperations, { session });
+      await logActivity({
+        req,
+        session,
+        shopId,
+        userId: req.user._id,
+        action: "CATEGORY_REORDERED",
+        entityType: "CATEGORY",
+        entityId: categoryIds[0],
+        description: `Reordered ${categoryIds.length} categories`,
+        metadata: {
+          categoryIds,
+        },
+      });
     });
 
     return res.status(HttpStatus.OK).json({
@@ -925,6 +994,19 @@ const deleteCategory = async (req, res) => {
       }
 
       await categoryDAO.deleteById(category._id, { session });
+      await logActivity({
+        req,
+        session,
+        shopId: req.shop._id,
+        userId: req.user._id,
+        action: "CATEGORY_DELETED",
+        entityType: "CATEGORY",
+        entityId: category._id,
+        description: `Deleted category: ${category.name}`,
+        metadata: {
+          name: category.name,
+        },
+      });
     });
 
     return res.status(HttpStatus.OK).json({
@@ -1153,6 +1235,21 @@ const publishShop = async (req, res) => {
         categories: createdCategories,
         items: createdItems,
       };
+      await logActivity({
+        req,
+        session,
+        shopId,
+        userId: req.user._id,
+        action: "SHOP_PUBLISHED",
+        entityType: "SHOP",
+        entityId: shopId,
+        description: `Published shop: ${shop.shopName}`,
+        metadata: {
+          shopName: shop.shopName,
+          categoryCount: createdCategories.length,
+          itemCount: createdItems.length,
+        },
+      });
     });
 
     return res.status(HttpStatus.OK).json({
@@ -1234,6 +1331,20 @@ const updateShopProfile = async (req, res) => {
           { session },
         );
       }
+
+      await logActivity({
+        req,
+        session,
+        shopId: user.shopId,
+        userId: user._id,
+        action: "SHOP_UPDATED",
+        entityType: "SHOP",
+        entityId: user.shopId,
+        description: "Updated shop profile",
+        metadata: {
+          changes: payload,
+        },
+      });
     });
 
     return res.status(200).json({
@@ -1298,6 +1409,24 @@ const updateCategoryStatus = async (req, res) => {
           runValidators: true,
         },
       );
+
+      if (category) {
+        await logActivity({
+          req,
+          session,
+          shopId,
+          userId: req.user._id,
+          action: isActive ? "CATEGORY_ACTIVATED" : "CATEGORY_DEACTIVATED",
+          entityType: "CATEGORY",
+          entityId: category._id,
+          description: `${isActive ? "Activated" : "Deactivated"} category: ${category.name}`,
+          metadata: {
+            name: category.name,
+            previousStatus: existingCategory.isActive,
+            newStatus: isActive,
+          },
+        });
+      }
     });
 
     if (notFound) {
@@ -1557,22 +1686,19 @@ const deleteItem = async (req, res) => {
       }
 
       await itemDAO.deleteById(item._id, { session });
-      await activityLogDAO.create(
-        {
-          shopId: req.shop._id,
-          performedBy: req.user._id,
-          action: "ITEM_DELETED",
-          entityType: "ITEM",
-          entityId: item._id,
-          description: `Deleted item: ${item.name}`,
-          metadata: {
-            name: item.name,
-          },
-          ipAddress: req.clientIp,
-          userAgent: req.get("user-agent"),
+      await logActivity({
+        req,
+        session,
+        shopId: req.shop._id,
+        userId: req.user._id,
+        action: "ITEM_DELETED",
+        entityType: "ITEM",
+        entityId: item._id,
+        description: `Deleted item: ${item.name}`,
+        metadata: {
+          name: item.name,
         },
-        { session },
-      );
+      });
     });
 
     if (item.images.length) await Promise.all(item.images.map(deleteImage));
@@ -1641,6 +1767,24 @@ const updateItemAvailability = async (req, res) => {
           runValidators: true,
         },
       );
+
+      if (item) {
+        await logActivity({
+          req,
+          session,
+          shopId,
+          userId: req.user._id,
+          action: isAvailable ? "ITEM_AVAILABLE" : "ITEM_UNAVAILABLE",
+          entityType: "ITEM",
+          entityId: item._id,
+          description: `${isAvailable ? "Marked available" : "Marked unavailable"}: ${item.name}`,
+          metadata: {
+            name: item.name,
+            previousStatus: existingItem.isAvailable,
+            newStatus: isAvailable,
+          },
+        });
+      }
     });
 
     if (notFound) {

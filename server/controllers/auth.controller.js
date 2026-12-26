@@ -18,6 +18,7 @@ import {
 import sendEmail from "../utils/email.utils.js";
 import otpTemplate from "../templates/otp.template.js";
 import forgotPasswordTemplate from "../templates/password-reset.template.js";
+import { logActivity } from "./common.controller.js";
 
 const MAX_RESENDS = 3;
 const MAX_ATTEMPTS = 5;
@@ -102,6 +103,21 @@ const login = async (req, res) => {
     }
 
     delete shopUser.password;
+
+    await logActivity({
+      req,
+      shopId: shop._id,
+      userId: shopUser._id,
+      action: "USER_LOGIN",
+      entityType: "USER",
+      entityId: shopUser._id,
+      description: `${shopUser.name} logged in`,
+      metadata: {
+        email: shopUser.emailId,
+        role: shopUser.role,
+        rememberMe: Boolean(rememberMe),
+      },
+    });
 
     return res.status(HttpStatus.OK).json({
       success: true,
@@ -519,6 +535,7 @@ const verifyResetOTP = async (req, res) => {
 };
 
 const resetPassword = async (req, res) => {
+  const session = await mongoose.startSession();
   try {
     const { resetToken, password, confirmPassword } = req.body;
 
@@ -588,23 +605,46 @@ const resetPassword = async (req, res) => {
 
     const hashedPassword = await hashPassword(password);
 
-    await userDAO.updateById(user._id, { password: hashedPassword });
+    await session.withTransaction(async () => {
+      await userDAO.updateById(
+        user._id,
+        { password: hashedPassword },
+        { session },
+      );
 
-    await otpDAO.deleteOne({
-      email: decoded.email,
-      purpose: OTP_PURPOSE.PASSWORD_RESET,
+      await otpDAO.deleteOne(
+        {
+          email: decoded.email,
+          purpose: OTP_PURPOSE.PASSWORD_RESET,
+        },
+        { session },
+      );
+
+      await loginTokenDAO.deleteMany({ userId: user._id }, { session });
+
+      await logActivity({
+        req,
+        session,
+        shopId: user.shopId,
+        userId: user._id,
+        action: "PASSWORD_RESET",
+        entityType: "USER",
+        entityId: user._id,
+        description: "Password was reset",
+        metadata: {
+          sessionsInvalidated: true,
+        },
+      });
     });
-
-    await loginTokenDAO.deleteMany({ userId: user._id });
 
     return res.status(HttpStatus.OK).json({
       success: true,
       message: Toasty.PASSWORD.PASSWORD_RESET_SUCCESS,
     });
   } catch (error) {
-    handleError(res, filepath, "resetPassword", error, {
-      body: { email: decoded?.email },
-    });
+    handleError(res, filepath, "resetPassword", error);
+  } finally {
+    await session.endSession();
   }
 };
 
