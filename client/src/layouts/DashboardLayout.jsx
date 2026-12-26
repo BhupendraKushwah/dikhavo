@@ -6,11 +6,17 @@ import Header from "../components/navigation/Header";
 
 const DashboardLayout = () => {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isCollapsed, setIsCollapsed] = useState(false);
   const close = useCallback(() => setIsSidebarOpen(false), []);
 
   return (
     <div className="flex h-screen bg-blush">
-      <Sidebar isSidebarOpen={isSidebarOpen} onClose={close} />
+      <Sidebar
+        isSidebarOpen={isSidebarOpen}
+        isCollapsed={isCollapsed}
+        onToggleCollapse={() => setIsCollapsed((prev) => !prev)}
+        onClose={close}
+      />
 
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile top bar */}

@@ -30,6 +30,32 @@ const ROLE_OPTIONS = [
   { value: "MANAGER", label: "Manager" },
   { value: "STAFF", label: "Staff" },
 ];
+const ROLE_STYLES = {
+  OWNER: {
+    label: "Owner",
+    icon: "ph-crown",
+    badge: "bg-[#FCE8DC] text-[#A94B20] dark:bg-[#49291D] dark:text-[#F5A477]",
+    selected:
+      "border-[#B95725] bg-[#FCE8DC]/60 dark:border-[#F0783E] dark:bg-[#49291D]/40",
+    iconColor: "text-[#B95725] dark:text-[#F5A477]",
+  },
+  MANAGER: {
+    label: "Manager",
+    icon: "ph-shield-check",
+    badge: "bg-[#E2EDFA] text-[#285D91] dark:bg-[#1E3449] dark:text-[#85B9EA]",
+    selected:
+      "border-[#326DA8] bg-[#E2EDFA]/60 dark:border-[#85B9EA] dark:bg-[#1E3449]/40",
+    iconColor: "text-[#326DA8] dark:text-[#85B9EA]",
+  },
+  STAFF: {
+    label: "Staff",
+    icon: "ph-user",
+    badge: "bg-[#E3F2E8] text-[#286640] dark:bg-[#1D3929] dark:text-[#8BD5A5]",
+    selected:
+      "border-[#34794D] bg-[#E3F2E8]/60 dark:border-[#8BD5A5] dark:bg-[#1D3929]/40",
+    iconColor: "text-[#34794D] dark:text-[#8BD5A5]",
+  },
+};
 
 const FILTER_ROLE_OPTIONS = [
   { value: "ALL", label: "All Roles" },
@@ -878,49 +904,50 @@ const Team = () => {
                     : "grid-cols-2"
                 }`}
               >
-                {availableRoleOptions.map((role) => (
-                  <button
-                    key={role.value}
-                    type="button"
-                    onClick={() =>
-                      setValue("role", role.value, {
-                        shouldValidate: true,
-                        shouldDirty: true,
-                      })
-                    }
-                    className={`rounded-xl border p-3 text-left transition ${
-                      selectedRole === role.value
-                        ? "border-accent bg-background"
-                        : "border-rose-border bg-rose-light"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <i
-                        className={`${
-                          role.value === "MANAGER"
-                            ? "ph ph-shield-check"
-                            : "ph ph-user"
-                        } text-xl ${
-                          selectedRole === role.value
-                            ? "text-accent"
-                            : "text-text-muted"
-                        }`}
-                      />
+                {availableRoleOptions.map((role) => {
+                  const style = ROLE_STYLES[role.value];
+                  const isSelected = selectedRole === role.value;
 
-                      {selectedRole === role.value && (
-                        <i className="ph-fill ph-check-circle text-accent" />
-                      )}
-                    </div>
+                  return (
+                    <button
+                      key={role.value}
+                      type="button"
+                      onClick={() =>
+                        setValue("role", role.value, {
+                          shouldValidate: true,
+                          shouldDirty: true,
+                        })
+                      }
+                      className={`rounded-xl border p-3 text-left transition-all ${
+                        isSelected
+                          ? style.selected
+                          : "border-rose-border bg-surface hover:border-field"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <i
+                          className={`ph ${style.icon} text-xl ${
+                            isSelected ? style.iconColor : "text-text-muted"
+                          }`}
+                        />
 
-                    <p className="mt-2 text-sm font-bold">{role.label}</p>
+                        {isSelected && (
+                          <i
+                            className={`ph-fill ph-check-circle ${style.iconColor}`}
+                          />
+                        )}
+                      </div>
 
-                    <p className="mt-0.5 text-xs text-text-muted">
-                      {role.value === "MANAGER"
-                        ? "Manage shop operations"
-                        : "Handle daily tasks"}
-                    </p>
-                  </button>
-                ))}
+                      <p className="mt-2 text-sm font-bold">{role.label}</p>
+
+                      <p className="mt-0.5 text-xs text-text-muted">
+                        {role.value === "MANAGER"
+                          ? "Manage shop operations"
+                          : "Handle daily tasks"}
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
 
               {errors.role && (
@@ -982,16 +1009,14 @@ const StatCard = ({ title, value, icon }) => (
 
 /* Role Badge */
 const RoleBadge = ({ role }) => {
-  const isManager = role === "MANAGER";
+  const style = ROLE_STYLES[role] || ROLE_STYLES.STAFF;
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
-        isManager ? "bg-purple-100 text-purple-700" : "bg-blue-50 text-blue-700"
-      }`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${style.badge}`}
     >
-      <i className={isManager ? "ph ph-shield-check" : "ph ph-user"} />
-      {role}
+      <i className={`ph ${style.icon} text-sm`} />
+      {style.label}
     </span>
   );
 };

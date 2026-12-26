@@ -1,29 +1,18 @@
-/*
-  Dikhavo logo: the "D" scanner
-  Four small QR cells and a tall rounded bar form a D,
-  with a coral dot in the middle (the scan point).
+import React from "react";
 
-  <Logo />                            mark + name, on light backgrounds
-  <Logo tone="light" />               on plum / dark backgrounds
-  <Logo tone="bare" />                no tile, for navbars on blush/white
-  <Logo tone="mono" />                one colour (inherits text colour)
-  <Logo variant="mark" size={32} />   mark only (mobile navbar, avatar)
+const LIGHT_INK = "#242424";
+const LIGHT_ACCENT = "#EF7138";
 
-  The name uses Fraunces (already loaded in index.html).
-*/
-
-const PLUM = "#3B1D4A";
-const CORAL = "#FF6B57";
-const BLUSH = "#FFF6F3";
+const DARK_INK = "#F4F1EC";
+const DARK_ACCENT = "#F0783E";
 
 const CELL = 11.5;
 const GAP = 3;
 const PITCH = CELL + GAP;
 const OFF = (64 - (2 * PITCH + CELL)) / 2;
 const SMALL = 2.4;
-const BAR = 10; // right-side radius of the tall bar
+const BAR = 10;
 
-// [col, row] of the four-plus-one small cells on the left (centre is the dot)
 const LEFT_CELLS = [
   [0, 0],
   [1, 0],
@@ -32,7 +21,6 @@ const LEFT_CELLS = [
   [1, 2],
 ];
 
-// every shape as [x, y, width, height, [tl, tr, br, bl]]
 const SHAPES = [
   ...LEFT_CELLS.map(([c, r]) => [
     OFF + c * PITCH,
@@ -45,9 +33,27 @@ const SHAPES = [
 ];
 
 const TONES = {
-  dark: { tile: PLUM, ink: BLUSH, dot: CORAL, text: PLUM },
-  light: { tile: BLUSH, ink: PLUM, dot: CORAL, text: BLUSH },
-  bare: { tile: null, ink: PLUM, dot: CORAL, text: PLUM },
+  dark: {
+    tile: DARK_INK,
+    ink: "#211E1B",
+    dot: DARK_ACCENT,
+    text: DARK_INK,
+  },
+
+  light: {
+    tile: LIGHT_INK,
+    ink: "#FFFFFF",
+    dot: LIGHT_ACCENT,
+    text: LIGHT_INK,
+  },
+
+  bare: {
+    tile: null,
+    ink: `var(--color-text-primary, ${LIGHT_INK})`,
+    dot: `var(--color-primary, ${LIGHT_ACCENT})`,
+    text: `var(--color-text-primary, ${LIGHT_INK})`,
+  },
+
   mono: {
     tile: null,
     ink: "currentColor",
@@ -56,73 +62,83 @@ const TONES = {
   },
 };
 
-function shapePath([x, y, w, h, [tl, tr, br, bl]]) {
-  return (
-    `M${x + tl} ${y}H${x + w - tr}A${tr} ${tr} 0 0 1 ${x + w} ${y + tr}` +
-    `V${y + h - br}A${br} ${br} 0 0 1 ${x + w - br} ${y + h}` +
-    `H${x + bl}A${bl} ${bl} 0 0 1 ${x} ${y + h - bl}` +
-    `V${y + tl}A${tl} ${tl} 0 0 1 ${x + tl} ${y}Z`
-  );
-}
+const shapePath = ([x, y, width, height, radii]) => {
+  const [tl, tr, br, bl] = radii;
 
-export function LogoMark({
+  return `
+    M ${x + tl} ${y}
+    H ${x + width - tr}
+    Q ${x + width} ${y} ${x + width} ${y + tr}
+    V ${y + height - br}
+    Q ${x + width} ${y + height} ${x + width - br} ${y + height}
+    H ${x + bl}
+    Q ${x} ${y + height} ${x} ${y + height - bl}
+    V ${y + tl}
+    Q ${x} ${y} ${x + tl} ${y}
+    Z
+  `;
+};
+
+export const LogoMark = ({
   size = 40,
   tone = "dark",
   title = "Dikhavo",
   className = "",
-}) {
-  const t = TONES[tone] || TONES.dark;
-  const centre = OFF + PITCH + CELL / 2;
+}) => {
+  const colors = TONES[tone] || TONES.dark;
 
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 64 64"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
       role={title ? "img" : undefined}
       aria-label={title || undefined}
-      aria-hidden={title ? undefined : true}
+      aria-hidden={!title}
       className={className}
+      style={{ flexShrink: 0 }}
     >
-      {t.tile && <rect width="64" height="64" rx="16" fill={t.tile} />}
-      {SHAPES.map((s, i) => (
-        <path key={i} d={shapePath(s)} fill={t.ink} />
+      {colors.tile && (
+        <rect width="64" height="64" rx="16" fill={colors.tile} />
+      )}
+
+      {SHAPES.map((shape, index) => (
+        <path key={index} d={shapePath(shape)} fill={colors.ink} />
       ))}
-      <circle cx={centre} cy={centre} r={CELL / 2} fill={t.dot} />
+
+      <circle cx="32" cy="32" r="3.1" fill={colors.dot} />
     </svg>
   );
-}
+};
 
-export default function Logo({
-  variant = "full",
+const Logo = ({
   size = 40,
   tone = "dark",
+  showText = true,
   className = "",
-}) {
-  if (variant === "mark") {
-    return <LogoMark size={size} tone={tone} className={className} />;
-  }
-
-  const t = TONES[tone] || TONES.dark;
+  textClassName = "",
+}) => {
+  const colors = TONES[tone] || TONES.dark;
 
   return (
-    <span
-      className={className}
-      style={{ display: "inline-flex", alignItems: "center", gap: size * 0.28 }}
-    >
-      <LogoMark size={size} tone={tone} title="" />
-      <span
-        style={{
-          fontFamily: "'Fraunces', Georgia, serif",
-          fontWeight: 600,
-          fontSize: size * 0.68,
-          letterSpacing: "-0.01em",
-          lineHeight: 1,
-          color: t.text,
-        }}
-      >
-        Dikhavo
-      </span>
-    </span>
+    <div className={`inline-flex items-center gap-2.5 ${className}`}>
+      <LogoMark size={size} tone={tone} />
+
+      {showText && (
+        <span
+          className={`font-bold tracking-tight ${textClassName}`}
+          style={{
+            color: colors.text,
+            fontFamily: "inherit",
+          }}
+        >
+          Dikhavo
+        </span>
+      )}
+    </div>
   );
-}
+};
+
+export default Logo;

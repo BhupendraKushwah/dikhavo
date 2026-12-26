@@ -47,65 +47,66 @@ const CustomSelect = forwardRef(
 );
 
 const selectStyles = (error) => ({
-  // Main select input
   control: (base, state) => ({
     ...base,
     minHeight: 46,
-    backgroundColor: "#2A1D2F",
+    backgroundColor: "var(--color-surface)",
     borderRadius: 10,
-
-    borderColor: error ? "#C2331F" : state.isFocused ? "#82409B" : "#59445F",
-
-    boxShadow: state.isFocused ? "0 0 0 3px rgba(130, 64, 155, 0.18)" : "none",
-
+    borderColor: error
+      ? "var(--color-error)"
+      : state.isFocused
+        ? "var(--color-primary)"
+        : "var(--color-border)",
+    boxShadow: state.isFocused ? "0 0 0 3px var(--color-focus-ring)" : "none",
+    transition: "border-color 150ms ease, box-shadow 150ms ease",
     "&:hover": {
-      borderColor: state.isFocused ? "#82409B" : "#82409B",
+      borderColor: error ? "var(--color-error)" : "var(--color-primary)",
     },
   }),
 
-  // Input text and selected value container
   valueContainer: (base) => ({
     ...base,
     padding: "4px 12px",
     gap: 5,
   }),
 
-  // Selected single value
   singleValue: (base) => ({
     ...base,
-    color: "var(--color-text-white)",
+    color: "var(--color-text-primary)",
     fontSize: 14,
     fontWeight: 500,
   }),
 
-  // Placeholder text
   placeholder: (base) => ({
     ...base,
-    color: "var(--text-muted)",
+    color: "var(--color-text-muted)",
     fontSize: 14,
   }),
 
-  // Typing input
   input: (base) => ({
     ...base,
-    color: "var(--color-text-white)",
+    color: "var(--color-text-primary)",
     fontSize: 14,
   }),
 
-  // Dropdown menu
   menu: (base) => ({
     ...base,
     marginTop: 6,
     padding: 5,
     backgroundColor: "var(--color-surface)",
-    border: "1px solid var(--border-color)",
+    border: "1px solid var(--color-border)",
     borderRadius: 12,
     boxShadow: "0 10px 30px rgba(0, 0, 0, 0.18)",
     overflow: "hidden",
     zIndex: 50,
   }),
 
-  // Dropdown options
+  menuList: (base) => ({
+    ...base,
+    padding: 2,
+    maxHeight: 220,
+  }),
+
   option: (base, state) => ({
     ...base,
     padding: "10px 12px",
@@ -119,55 +120,52 @@ const selectStyles = (error) => ({
     backgroundColor: state.isSelected
       ? "var(--color-primary)"
       : state.isFocused
-        ? "rgba(128, 64, 155, 0.12)"
+        ? "var(--color-primary-soft)"
         : "transparent",
 
-    color: state.isSelected ? "#FFFFFF" : "var(--color-text-white)",
+    color: state.isSelected ? "#FFFFFF" : "var(--color-text-primary)",
 
     "&:active": {
       backgroundColor: "var(--color-primary)",
+      color: "#FFFFFF",
     },
   }),
 
-  // Multi-select selected items
   multiValue: (base) => ({
     ...base,
-    backgroundColor: "rgba(128, 64, 155, 0.16)",
-    border: "1px solid rgba(128, 64, 155, 0.25)",
+    backgroundColor: "var(--color-primary-soft)",
+    border: "1px solid var(--color-primary-border)",
     borderRadius: 6,
     overflow: "hidden",
   }),
 
   multiValueLabel: (base) => ({
     ...base,
-    color: "var(--color-text-white)",
+    color: "var(--color-primary)",
     fontSize: 12,
-    fontWeight: 500,
+    fontWeight: 600,
     padding: "3px 5px",
   }),
 
   multiValueRemove: (base) => ({
     ...base,
-    color: "var(--text-muted)",
+    color: "var(--color-text-muted)",
     cursor: "pointer",
-
     "&:hover": {
-      backgroundColor: "var(--color-accent)",
+      backgroundColor: "var(--color-primary)",
       color: "#FFFFFF",
     },
   }),
 
-  // Dropdown arrow separator
   indicatorSeparator: (base) => ({
     ...base,
-    backgroundColor: "var(--border-color)",
+    backgroundColor: "var(--color-border)",
   }),
 
   dropdownIndicator: (base) => ({
     ...base,
-    color: "var(--text-muted)",
+    color: "var(--color-text-muted)",
     padding: "0 10px",
-
     "&:hover": {
       color: "var(--color-primary)",
     },
@@ -175,12 +173,23 @@ const selectStyles = (error) => ({
 
   clearIndicator: (base) => ({
     ...base,
-    color: "var(--text-muted)",
+    color: "var(--color-text-muted)",
     cursor: "pointer",
-
     "&:hover": {
-      color: "var(--color-accent)",
+      color: "var(--color-error)",
     },
+  }),
+
+  noOptionsMessage: (base) => ({
+    ...base,
+    color: "var(--color-text-muted)",
+    fontSize: 13,
+  }),
+
+  loadingMessage: (base) => ({
+    ...base,
+    color: "var(--color-text-muted)",
+    fontSize: 13,
   }),
 });
 

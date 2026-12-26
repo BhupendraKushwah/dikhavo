@@ -13,16 +13,18 @@ const AccessibleSwitch = ({
     aria-label={ariaLabel}
     disabled={disabled}
     onClick={() => onChange(!checked)}
-    className="group relative inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50"
+    className="group relative inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus disabled:opacity-50"
   >
     <span
       className={`relative inline-flex h-6 w-11 items-center rounded-full border transition-colors duration-150 ${
-        checked ? "border-available bg-available" : "border-field bg-rose-light"
+        checked
+          ? "border-available bg-available"
+          : "border-field bg-rose-light border-white"
       }`}
     >
       <span
         className={`pointer-events-none inline-block size-4.5 rounded-full bg-surface shadow-sm transition-transform duration-150 ${
-          checked ? "translate-x-[21px]" : "translate-x-[3px]"
+          checked ? "translate-x-5.25" : "translate-x-0.75 bg-white"
         }`}
       />
     </span>

@@ -15,9 +15,7 @@ const ThemeProvider = ({ children }) => {
   // Prefer manually selected theme, then server preference.
   const theme =
     selectedTheme ??
-    (!loading && user
-      ? user.preferences?.theme || "system"
-      : getInitialTheme());
+    (!loading && user ? user.theme || "system" : getInitialTheme());
 
   const updateTheme = async (value) => {
     if (!isValidTheme(value)) return;
@@ -38,6 +36,7 @@ const ThemeProvider = ({ children }) => {
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
     const applyTheme = () => {
+      console.log(user);
       const resolvedTheme =
         theme === "system" ? (mediaQuery.matches ? "dark" : "light") : theme;
 
